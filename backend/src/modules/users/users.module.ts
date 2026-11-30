@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 <<<<<<< HEAD
+<<<<<<< HEAD
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { UsersController } from './users.controller.js';
 import { UsersService } from './services/users.service.js';
@@ -12,6 +13,10 @@ import { User } from './users.entity.js';
     controllers: [UsersController],
     exports: [UsersService],
 })
+=======
+
+@Module({})
+>>>>>>> b3472d85129234455030ee191cbc47869211e85b
 =======
 
 @Module({})
