@@ -3,121 +3,175 @@ import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 
 import {
-  GestureHandlerRootView,
+    GestureHandlerRootView,
 } from 'react-native-gesture-handler';
 
 // Contextes
 import {
-  ThemeProvider,
-  useTheme,
+    ThemeProvider,
+    useTheme,
 } from '../contexts/ThemeContext';
 
 import {
-  AuthProvider,
-  useAuth,
+    AuthProvider,
+    useAuth,
 } from '../contexts/AuthContext';
 
 import {
-  PlayerProvider,
+    PlayerProvider,
 } from '../contexts/PlayerContext';
 
-// Navigateur principal
+import {
+    LibraryProvider,
+} from '../contexts/LibraryContext';
+
+// Navigation principale
 function RootNavigator() {
 
-  const { colors } = useTheme();
+    const { colors } = useTheme();
 
-  const {
-    isAuthenticated,
-    profile,
-  } = useAuth();
+    const {
+        isAuthenticated,
+        profile,
+    } = useAuth();
 
-  return (
-    <>
+    return (
+        <>
 
-      <StatusBar style={colors.statusBar} />
+            {/* Barre de statut adaptée au thème */}
+            <StatusBar style={colors.statusBar} />
 
-      <Stack
-        screenOptions={{
-          headerShown: false,
-          contentStyle: {
-            backgroundColor: colors.background,
-          },
-        }}
-      >
+            <Stack
+                screenOptions={{
+                    headerShown: false,
+                    contentStyle: {
+                        backgroundColor: colors.background,
+                    },
+                }}
+            >
 
-        {/* Utilisateur non connecté */}
-        <Stack.Protected guard={!isAuthenticated}>
+                {/* Utilisateur non connecté */}
+                <Stack.Protected
+                    guard={!isAuthenticated}
+                >
 
-          <Stack.Screen name="connexion" />
+                    <Stack.Screen
+                        name="connexion"
+                    />
 
-        </Stack.Protected>
+                </Stack.Protected>
 
-        {/* Utilisateur connecté sans profil actif */}
-        <Stack.Protected
-          guard={isAuthenticated && !profile}
-        >
+                {/* Utilisateur connecté sans profil actif */}
+                <Stack.Protected
+                    guard={isAuthenticated && !profile}
+                >
 
-          <Stack.Screen name="selection-profil" />
+                    <Stack.Screen
+                        name="selection-profil"
+                    />
 
-        </Stack.Protected>
+                </Stack.Protected>
 
-        {/* Utilisateur connecté avec un profil actif */}
-        <Stack.Protected
-          guard={isAuthenticated && !!profile}
-        >
+                {/* Utilisateur connecté avec profil actif */}
+                <Stack.Protected
+                    guard={isAuthenticated && !!profile}
+                >
 
-          <Stack.Screen name="(tabs)" />
+                    {/* Onglets principaux */}
+                    <Stack.Screen
+                        name="(tabs)"
+                    />
 
-          <Stack.Screen
-            name="lecteur"
-            options={{
-              presentation: 'modal',
-              animation: 'slide_from_bottom',
-            }}
-          />
+                    {/* Lecteur musical */}
+                    <Stack.Screen
+                        name="lecteur"
+                        options={{
+                            presentation: 'modal',
+                            animation: 'slide_from_bottom',
+                        }}
+                    />
 
-        </Stack.Protected>
+                    {/* Mes favoris */}
+                    <Stack.Screen
+                        name="favoris"
+                    />
 
-      </Stack>
+                    {/* Mes playlists */}
+                    <Stack.Screen
+                        name="playlists"
+                    />
 
-    </>
-  );
+                    {/* Création d'une playlist */}
+                    <Stack.Screen
+                        name="creer-playlist"
+                    />
+
+                    {/* Détail d'une playlist */}
+                    <Stack.Screen
+                        name="playlist/[id]"
+                    />
+
+                    {/* NOUVEAU : Détail d'une chanson */}
+                    <Stack.Screen
+                        name="chanson/[id]"
+                        options={{
+                            animation: 'slide_from_right',
+                        }}
+                    />
+
+                </Stack.Protected>
+
+            </Stack>
+
+        </>
+    );
+
 }
 
-// Réinitialiser le lecteur lors du changement de profil
+// Réinitialiser le lecteur lors d'un changement de profil
 function ProfilePlayerProvider({ children }) {
 
-  const { profile } = useAuth();
+    const { profile } = useAuth();
 
-  return (
-    <PlayerProvider key={profile?.id ?? 'guest'}>
+    return (
+        <PlayerProvider
+            key={profile?.id ?? 'guest'}
+        >
 
-      {children}
+            {children}
 
-    </PlayerProvider>
-  );
+        </PlayerProvider>
+    );
+
 }
 
-// Layout principal de MV Beats
+// Layout principal de l'application
 export default function RootLayout() {
 
-  return (
-    <GestureHandlerRootView style={{ flex: 1 }}>
+    return (
+        <GestureHandlerRootView
+            style={{ flex: 1 }}
+        >
 
-      <ThemeProvider>
+            <ThemeProvider>
 
-        <AuthProvider>
+                <AuthProvider>
 
-          <ProfilePlayerProvider>
+                    <LibraryProvider>
 
-            <RootNavigator />
+                        <ProfilePlayerProvider>
 
-          </ProfilePlayerProvider>
+                            <RootNavigator />
 
-        </AuthProvider>
+                        </ProfilePlayerProvider>
 
-      </ThemeProvider>
+                    </LibraryProvider>
 
-    </GestureHandlerRootView>
-  );
+                </AuthProvider>
+
+            </ThemeProvider>
+
+        </GestureHandlerRootView>
+    );
+
 }

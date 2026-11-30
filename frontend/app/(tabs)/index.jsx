@@ -1,317 +1,525 @@
 
 import {
-  View,
-  Text,
-  ScrollView,
-  Pressable,
-  StyleSheet,
-  Alert,
+    View,
+    Text,
+    ScrollView,
+    Pressable,
+    StyleSheet,
+    Alert,
 } from 'react-native';
 
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 
-// Contextes
 import { useTheme } from '../../contexts/ThemeContext';
 import { useAuth } from '../../contexts/AuthContext';
 import { usePlayer } from '../../contexts/PlayerContext';
+import { useLibrary } from '../../contexts/LibraryContext';
 
-// Composants réutilisables
 import SongCard from '../../components/SongCard';
 import ArtistCard from '../../components/ArtistCard';
 import PlaylistCard from '../../components/PlaylistCard';
 import SectionHeader from '../../components/SectionHeader';
 
-// Données temporaires
-import {
-  songs,
-  artists,
-  playlists,
-} from '../../data/mockData';
+import { songs, artists } from '../../data/mockData';
 
 export default function HomeScreen() {
 
-  // Navigation
-  const router = useRouter();
+    const router = useRouter();
+    const { colors } = useTheme();
+    const { profile } = useAuth();
+    const { playOrToggle } = usePlayer();
 
-  // Thème actif
-  const { colors } = useTheme();
+    const {
+        playlists,
+        favoriteSongs,
+        totalPlaylists,
+        totalFavorites,
+    } = useLibrary();
 
-  // Profil actif
-  const { profile } = useAuth();
+    const styles = createStyles(colors);
 
-  // Lecteur musical
-  const { playOrToggle } = usePlayer();
-
-  // Styles dynamiques
-  const styles = createStyles(colors);
-
-  // Calcul des statistiques temporaires
-  const totalPlaylists = playlists.length;
-
-  const totalFavorites = songs.filter(
-    (song) => song.isFavorite
-  ).length;
-
-  const totalSongs = songs.length;
-
-  // Statistiques à afficher
-  const stats = [
-    {
-      id: 1,
-      label: 'Playlists',
-      value: totalPlaylists,
-      icon: 'list-outline',
-    },
-    {
-      id: 2,
-      label: 'Favoris',
-      value: totalFavorites,
-      icon: 'heart-outline',
-    },
-    {
-      id: 3,
-      label: 'Chansons',
-      value: totalSongs,
-      icon: 'musical-notes-outline',
-    },
-  ];
-
-  // Afficher les informations d'une chanson
-  // Temporaire en attendant la page Détail chanson
-  const handleSongPress = (song) => {
-    Alert.alert(
-      song.title,
-      `${song.artist}\nAlbum : ${song.album}`
+    // Nombre total de chansons dans les playlists
+    const totalSongsInPlaylists = playlists.reduce(
+        (total, playlist) =>
+            total + playlist.songIds.length,
+        0
     );
-  };
 
-  // Démarrer, mettre en pause ou reprendre une chanson
-  const handlePlaySong = (song) => {
-    playOrToggle(song);
-  };
+    // Trier les playlists par dernière modification
+    const recentPlaylists = [...playlists].sort((a, b) => {
 
-  // Afficher les informations d'une playlist
-  const handlePlaylistPress = (playlist) => {
-    Alert.alert(
-      playlist.name,
-      `${playlist.description}\n${playlist.songIds.length} chansons`
-    );
-  };
+        const dateA = new Date(
+            a.updatedAt || a.createdAt || 0
+        ).getTime();
 
-  // Afficher les informations d'un artiste
-  const handleArtistPress = (artist) => {
-    Alert.alert(
-      'Artiste',
-      artist.name
-    );
-  };
+        const dateB = new Date(
+            b.updatedAt || b.createdAt || 0
+        ).getTime();
 
-  return (
-    <SafeAreaView
-      style={styles.container}
-      edges={['top', 'left', 'right']}
-    >
+        return dateB - dateA;
 
-      <ScrollView
-        contentContainerStyle={styles.content}
-        showsVerticalScrollIndicator={false}
-      >
+    });
 
-        {/* En-tête principal */}
-        <View style={styles.header}>
+    const stats = [
+        {
+            id: 1,
+            label: 'Playlists',
+            value: totalPlaylists,
+            icon: 'list-outline',
+            route: '/playlists',
+        },
+        {
+            id: 2,
+            label: 'Favoris',
+            value: totalFavorites,
+            icon: 'heart-outline',
+            route: '/favoris',
+        },
+        {
+            id: 3,
+            label: 'Chansons',
+            value: totalSongsInPlaylists,
+            icon: 'musical-notes-outline',
+            route: '/playlists',
+        },
+    ];
 
-          <Text style={styles.logo}>
-            MV Beats
-          </Text>
+    // Navigation vers Détail chanson
+    const handleSongPress = (song) => {
 
-          <Pressable
-            style={styles.profileButton}
-            onPress={() => router.push('/profil')}
-            accessibilityRole="button"
-            accessibilityLabel="Ouvrir mon profil"
-          >
+        router.push({
+            pathname: '/chanson/[id]',
+            params: {
+                id: String(song.id),
+            },
+        });
 
-            <Ionicons
-              name="person-outline"
-              size={22}
-              color={colors.primary}
-            />
+    };
 
-          </Pressable>
+    // Lecture ou pause
+    const handlePlaySong = (song) => {
+        playOrToggle(song);
+    };
 
-        </View>
+    // Navigation vers Détail playlist
+    const handlePlaylistPress = (playlist) => {
 
-        {/* Message de bienvenue */}
-        <Text style={styles.title}>
-          Bonjour, {profile?.name || 'Utilisateur'}
-        </Text>
+        router.push({
+            pathname: '/playlist/[id]',
+            params: {
+                id: String(playlist.id),
+            },
+        });
 
-        <Text style={styles.subtitle}>
-          Retrouvez votre univers musical.
-        </Text>
+    };
 
-        {/* Statistiques temporaires */}
-        <View style={styles.statsContainer}>
+    const handleArtistPress = (artist) => {
+        Alert.alert('Artiste', artist.name);
+    };
 
-          {stats.map((stat) => (
-            <View
-              key={stat.id}
-              style={styles.statCard}
+    return (
+        <SafeAreaView
+            style={styles.container}
+            edges={['top', 'left', 'right']}
+        >
+
+            <ScrollView
+                contentContainerStyle={styles.content}
+                showsVerticalScrollIndicator={false}
             >
 
-              <Ionicons
-                name={stat.icon}
-                size={24}
-                color={colors.primary}
-              />
+                {/* En-tête */}
+                <View style={styles.header}>
 
-              <Text style={styles.statValue}>
-                {stat.value}
-              </Text>
+                    <Text style={styles.logo}>
+                        MV Beats
+                    </Text>
 
-              <Text style={styles.statLabel}>
-                {stat.label}
-              </Text>
+                    <Pressable
+                        style={styles.profileButton}
+                        onPress={() => router.navigate('/profil')}
+                        accessibilityRole="button"
+                        accessibilityLabel="Ouvrir mon profil"
+                    >
+                        <Ionicons
+                            name="person-outline"
+                            size={22}
+                            color={colors.primary}
+                        />
+                    </Pressable>
 
-            </View>
-          ))}
+                </View>
 
-        </View>
+                {/* Bienvenue */}
+                <Text style={styles.title}>
+                    Bonjour, {profile?.name || 'Utilisateur'}
+                </Text>
 
-        {/* Playlists */}
-        <SectionHeader title="Mes playlists" />
+                <Text style={styles.subtitle}>
+                    Retrouvez votre univers musical.
+                </Text>
 
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-        >
+                {/* Statistiques */}
+                <View style={styles.statsContainer}>
 
-          {playlists.map((playlist) => (
-            <PlaylistCard
-              key={playlist.id}
-              playlist={playlist}
-              onPress={handlePlaylistPress}
-            />
-          ))}
+                    {stats.map((stat) => (
 
-        </ScrollView>
+                        <Pressable
+                            key={stat.id}
+                            style={({ pressed }) => [
+                                styles.statCard,
+                                { opacity: pressed ? 0.7 : 1 },
+                            ]}
+                            onPress={() => router.push(stat.route)}
+                            accessibilityRole="button"
+                            accessibilityLabel={
+                                `${stat.label}, ${stat.value}`
+                            }
+                        >
 
-        {/* Sélection musicale */}
-        <SectionHeader
-          title="Sélection musicale"
-          onSeeAll={() => router.push('/explorer')}
-        />
+                            <Ionicons
+                                name={stat.icon}
+                                size={24}
+                                color={colors.primary}
+                            />
 
-        {songs.slice(0, 5).map((song) => (
-          <SongCard
-            key={song.id}
-            song={song}
-            onPress={handleSongPress}
-            onPlay={handlePlaySong}
-          />
-        ))}
+                            <Text style={styles.statValue}>
+                                {stat.value}
+                            </Text>
 
-        {/* Artistes populaires */}
-        <SectionHeader title="Artistes populaires" />
+                            <Text style={styles.statLabel}>
+                                {stat.label}
+                            </Text>
 
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-        >
+                        </Pressable>
 
-          {artists.map((artist) => (
-            <ArtistCard
-              key={artist.id}
-              artist={artist}
-              onPress={handleArtistPress}
-            />
-          ))}
+                    ))}
 
-        </ScrollView>
+                </View>
 
-      </ScrollView>
+                <Text style={styles.statsDescription}>
+                    Chansons : total des titres dans vos playlists.
+                </Text>
 
-    </SafeAreaView>
-  );
+                {/* Playlists */}
+                <View style={styles.section}>
+
+                    <SectionHeader
+                        title="Mes playlists"
+                        onSeeAll={() => router.push('/playlists')}
+                    />
+
+                    {recentPlaylists.length > 0 ? (
+
+                        <ScrollView
+                            horizontal
+                            showsHorizontalScrollIndicator={false}
+                        >
+
+                            {recentPlaylists.slice(0, 5).map(
+                                (playlist) => (
+
+                                    <PlaylistCard
+                                        key={playlist.id}
+                                        playlist={playlist}
+                                        onPress={handlePlaylistPress}
+                                    />
+
+                                )
+                            )}
+
+                        </ScrollView>
+
+                    ) : (
+
+                        <View style={styles.emptyCard}>
+
+                            <Ionicons
+                                name="musical-notes-outline"
+                                size={40}
+                                color={colors.textSecondary}
+                            />
+
+                            <Text style={styles.emptyTitle}>
+                                Aucune playlist
+                            </Text>
+
+                            <Text style={styles.emptyText}>
+                                Créez votre première playlist
+                                pour organiser votre musique.
+                            </Text>
+
+                            <Pressable
+                                style={styles.emptyButton}
+                                onPress={() =>
+                                    router.push('/creer-playlist')
+                                }
+                            >
+
+                                <Ionicons
+                                    name="add"
+                                    size={20}
+                                    color={colors.primary}
+                                />
+
+                                <Text style={styles.emptyButtonText}>
+                                    Créer une playlist
+                                </Text>
+
+                            </Pressable>
+
+                        </View>
+
+                    )}
+
+                </View>
+
+                {/* Favoris */}
+                <View style={styles.section}>
+
+                    <SectionHeader
+                        title="Mes favoris"
+                        onSeeAll={() => router.push('/favoris')}
+                    />
+
+                    {favoriteSongs.length > 0 ? (
+
+                        favoriteSongs.slice(0, 3).map((song) => (
+
+                            <SongCard
+                                key={song.id}
+                                song={song}
+                                onPress={handleSongPress}
+                                onPlay={handlePlaySong}
+                            />
+
+                        ))
+
+                    ) : (
+
+                        <View style={styles.emptyCard}>
+
+                            <Ionicons
+                                name="heart-outline"
+                                size={40}
+                                color={colors.textSecondary}
+                            />
+
+                            <Text style={styles.emptyTitle}>
+                                Aucun favori
+                            </Text>
+
+                            <Text style={styles.emptyText}>
+                                Ajoutez vos chansons préférées
+                                à votre bibliothèque.
+                            </Text>
+
+                            <Pressable
+                                style={styles.emptyButton}
+                                onPress={() =>
+                                    router.navigate('/explorer')
+                                }
+                            >
+
+                                <Ionicons
+                                    name="search-outline"
+                                    size={20}
+                                    color={colors.primary}
+                                />
+
+                                <Text style={styles.emptyButtonText}>
+                                    Explorer la musique
+                                </Text>
+
+                            </Pressable>
+
+                        </View>
+
+                    )}
+
+                </View>
+
+                {/* Sélection musicale */}
+                <View style={styles.section}>
+
+                    <SectionHeader
+                        title="Sélection musicale"
+                        onSeeAll={() =>
+                            router.navigate('/explorer')
+                        }
+                    />
+
+                    {songs.slice(0, 5).map((song) => (
+
+                        <SongCard
+                            key={song.id}
+                            song={song}
+                            onPress={handleSongPress}
+                            onPlay={handlePlaySong}
+                        />
+
+                    ))}
+
+                </View>
+
+                {/* Artistes */}
+                <View style={styles.section}>
+
+                    <SectionHeader title="Artistes populaires" />
+
+                    <ScrollView
+                        horizontal
+                        showsHorizontalScrollIndicator={false}
+                    >
+
+                        {artists.map((artist) => (
+
+                            <ArtistCard
+                                key={artist.id}
+                                artist={artist}
+                                onPress={handleArtistPress}
+                            />
+
+                        ))}
+
+                    </ScrollView>
+
+                </View>
+
+            </ScrollView>
+
+        </SafeAreaView>
+    );
 }
 
-// Styles dynamiques selon le thème actif
 const createStyles = (colors) =>
-  StyleSheet.create({
+    StyleSheet.create({
 
-    container: {
-      flex: 1,
-      backgroundColor: colors.background,
-    },
+        container: {
+            flex: 1,
+            backgroundColor: colors.background,
+        },
 
-    content: {
-      padding: 20,
-      paddingBottom: 30,
-    },
+        content: {
+            padding: 20,
+            paddingBottom: 30,
+        },
 
-    header: {
-      flexDirection: 'row',
-      justifyContent: 'space-between',
-      alignItems: 'center',
-      marginBottom: 25,
-    },
+        header: {
+            flexDirection: 'row',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            marginBottom: 25,
+        },
 
-    logo: {
-      color: colors.primary,
-      fontSize: 28,
-      fontWeight: 'bold',
-    },
+        logo: {
+            color: colors.primary,
+            fontSize: 28,
+            fontWeight: 'bold',
+        },
 
-    profileButton: {
-      width: 42,
-      height: 42,
-      borderRadius: 21,
-      backgroundColor: colors.surface,
-      alignItems: 'center',
-      justifyContent: 'center',
-    },
+        profileButton: {
+            width: 44,
+            height: 44,
+            borderRadius: 22,
+            backgroundColor: colors.surface,
+            alignItems: 'center',
+            justifyContent: 'center',
+        },
 
-    title: {
-      color: colors.text,
-      fontSize: 24,
-      fontWeight: 'bold',
-    },
+        title: {
+            color: colors.text,
+            fontSize: 24,
+            fontWeight: 'bold',
+        },
 
-    subtitle: {
-      color: colors.textSecondary,
-      fontSize: 15,
-      marginTop: 8,
-    },
+        subtitle: {
+            color: colors.textSecondary,
+            fontSize: 15,
+            marginTop: 8,
+        },
 
-    statsContainer: {
-      flexDirection: 'row',
-      gap: 10,
-      marginTop: 25,
-    },
+        statsContainer: {
+            flexDirection: 'row',
+            gap: 10,
+            marginTop: 25,
+        },
 
-    statCard: {
-      flex: 1,
-      backgroundColor: colors.surface,
-      borderRadius: 12,
-      paddingVertical: 15,
-      paddingHorizontal: 5,
-      alignItems: 'center',
-      justifyContent: 'center',
-      gap: 8,
-    },
+        statCard: {
+            flex: 1,
+            backgroundColor: colors.surface,
+            borderRadius: 12,
+            paddingVertical: 15,
+            paddingHorizontal: 5,
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: 8,
+        },
 
-    statValue: {
-      color: colors.text,
-      fontSize: 23,
-      fontWeight: 'bold',
-    },
+        statValue: {
+            color: colors.text,
+            fontSize: 25,
+            fontWeight: 'bold',
+        },
 
-    statLabel: {
-      color: colors.textSecondary,
-      fontSize: 12,
-      textAlign: 'center',
-    },
+        statLabel: {
+            color: colors.textSecondary,
+            fontSize: 12,
+            textAlign: 'center',
+        },
 
-  });
+        statsDescription: {
+            color: colors.textSecondary,
+            fontSize: 11,
+            marginTop: 10,
+            textAlign: 'center',
+        },
+
+        section: {
+            marginTop: 15,
+        },
+
+        emptyCard: {
+            backgroundColor: colors.surface,
+            borderRadius: 15,
+            padding: 25,
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: 10,
+        },
+
+        emptyTitle: {
+            color: colors.text,
+            fontSize: 17,
+            fontWeight: '600',
+        },
+
+        emptyText: {
+            color: colors.textSecondary,
+            fontSize: 14,
+            textAlign: 'center',
+            lineHeight: 20,
+        },
+
+        emptyButton: {
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'center',
+            borderWidth: 1,
+            borderColor: colors.primary,
+            borderRadius: 25,
+            paddingHorizontal: 18,
+            paddingVertical: 12,
+            marginTop: 8,
+            gap: 8,
+        },
+
+        emptyButtonText: {
+            color: colors.primary,
+            fontSize: 14,
+            fontWeight: '600',
+        },
+
+    });

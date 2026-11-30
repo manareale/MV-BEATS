@@ -20,8 +20,9 @@ import Slider from '@react-native-community/slider';
 import { useTheme } from '../contexts/ThemeContext';
 import { usePlayer } from '../contexts/PlayerContext';
 
-// Composant réutilisable
+// Composants réutilisables
 import PlayerControls from '../components/PlayerControls';
+import FavoriteButton from '../components/FavoriteButton';
 
 export default function PlayerScreen() {
 
@@ -191,16 +192,27 @@ export default function PlayerScreen() {
 
         )}
 
-        {/* Informations de la chanson */}
+        {/* Informations de la chanson et favoris */}
         <View style={styles.songInfo}>
 
-          <Text style={styles.title}>
-            {currentSong.title}
-          </Text>
+          {/* Titre et artiste */}
+          <View style={styles.songTextContainer}>
 
-          <Text style={styles.artist}>
-            {currentSong.artist}
-          </Text>
+            <Text style={styles.title}>
+              {currentSong.title}
+            </Text>
+
+            <Text style={styles.artist}>
+              {currentSong.artist}
+            </Text>
+
+          </View>
+
+          {/* Bouton réutilisable des favoris */}
+          <FavoriteButton
+            songId={currentSong.id}
+            size={32}
+          />
 
         </View>
 
@@ -346,8 +358,18 @@ const createStyles = (colors) =>
       alignSelf: 'center',
     },
 
+    // Informations et bouton favori
     songInfo: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
       marginTop: 30,
+      gap: 12,
+    },
+
+    // Conteneur du titre et de l'artiste
+    songTextContainer: {
+      flex: 1,
     },
 
     title: {
