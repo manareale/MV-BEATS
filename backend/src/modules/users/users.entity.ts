@@ -1,16 +1,27 @@
-import { Column, Entity, PrimaryGeneratedColumn } from "typeorm";
+
+import { AfterInsert, Entity, PrimaryGeneratedColumn, Column, ManyToOne } from 'typeorm';
+import { Exclude } from 'class-transformer';
 
 @Entity()
 export class User {
-    @PrimaryGeneratedColumn()
-    id: number;
+  @PrimaryGeneratedColumn()
+  id: number;
 
-    @Column()
-    email: string;
+  @Column()
+  name: string;
 
-    @Column()
-    password: string;
+  @Column({ unique: true })
+  email: string;
 
-    @Column()
-    admin: boolean;
+  @Column()
+  @Exclude()
+  password: string;
+
+  @Column({ default: false })
+  admin: boolean;
+
+  @AfterInsert()
+  logInsert() {
+    console.log(`Nouvel utilisateur ajouté! ID: ${this.id}`);
+  }
 }
