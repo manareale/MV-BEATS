@@ -13,6 +13,20 @@ import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../contexts/ThemeContext';
 import { usePlayer } from '../contexts/PlayerContext';
 
+// Composant des favoris
+import FavoriteButton from './FavoriteButton';
+
+// Convertir la durée en minutes et secondes
+const formatDuration = (duration) => {
+  const minutes = Math.floor(duration / 60);
+
+  const seconds = String(duration % 60)
+    .padStart(2, '0');
+
+  return `${minutes}:${seconds}`;
+};
+
+// Composant réutilisable d'une chanson
 export default function SongCard({
   song,
   onPress,
@@ -36,19 +50,6 @@ export default function SongCard({
   const isSongPlaying =
     isCurrentSong && isPlaying;
 
-  // Formater la durée
-  const formatDuration = (duration) => {
-
-    const minutes = Math.floor(duration / 60);
-
-    const seconds = String(
-      duration % 60
-    ).padStart(2, '0');
-
-    return `${minutes}:${seconds}`;
-
-  };
-
   return (
     <View style={styles.container}>
 
@@ -56,12 +57,10 @@ export default function SongCard({
       <Pressable
         style={styles.songInfo}
         onPress={() => onPress?.(song)}
-        accessibilityRole="button"
-        accessibilityLabel={`Voir ${song.title}`}
         disabled={!onPress}
       >
 
-        {/* Pochette */}
+        {/* Image de la chanson */}
         {song.image ? (
 
           <Image
@@ -71,11 +70,11 @@ export default function SongCard({
 
         ) : (
 
-          <View style={styles.placeholder}>
+          <View style={styles.imagePlaceholder}>
 
             <Ionicons
               name="musical-notes"
-              size={26}
+              size={25}
               color={colors.primary}
             />
 
@@ -83,7 +82,7 @@ export default function SongCard({
 
         )}
 
-        {/* Titre et artiste */}
+        {/* Titre, artiste et durée */}
         <View style={styles.textContainer}>
 
           <Text
@@ -103,16 +102,21 @@ export default function SongCard({
             {song.artist}
           </Text>
 
+          <Text style={styles.duration}>
+            {formatDuration(song.duration)}
+          </Text>
+
         </View>
 
       </Pressable>
 
-      {/* Durée de la chanson */}
-      <Text style={styles.duration}>
-        {formatDuration(song.duration)}
-      </Text>
+      {/* Bouton des favoris */}
+      <FavoriteButton
+        songId={song.id}
+        size={22}
+      />
 
-      {/* Bouton dynamique Play / Pause */}
+      {/* Bouton Play / Pause */}
       <Pressable
         style={styles.playButton}
         onPress={() => onPlay?.(song)}
@@ -152,7 +156,7 @@ const createStyles = (colors) =>
       borderRadius: 12,
       padding: 10,
       marginBottom: 10,
-      gap: 10,
+      gap: 4,
     },
 
     songInfo: {
@@ -168,7 +172,7 @@ const createStyles = (colors) =>
       borderRadius: 8,
     },
 
-    placeholder: {
+    imagePlaceholder: {
       width: 55,
       height: 55,
       borderRadius: 8,
@@ -200,6 +204,7 @@ const createStyles = (colors) =>
     duration: {
       color: colors.textSecondary,
       fontSize: 12,
+      marginTop: 3,
     },
 
     playButton: {

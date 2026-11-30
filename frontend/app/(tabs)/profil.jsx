@@ -1,297 +1,586 @@
 
 import {
-  View,
-  Text,
-  StyleSheet,
-  Pressable,
-  ScrollView,
+    View,
+    Text,
+    StyleSheet,
+    Pressable,
+    ScrollView,
+    Alert,
 } from 'react-native';
 
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
+import { useRouter } from 'expo-router';
+
+// Contextes
 import { useTheme } from '../../contexts/ThemeContext';
-import { themes } from '../../constants/themes';
 import { useAuth } from '../../contexts/AuthContext';
+import { useLibrary } from '../../contexts/LibraryContext';
 
-export default function Profil() {
+// Thèmes disponibles
+import { themes } from '../../constants/themes';
 
-  // Récupération du contexte
-  const { colors, themeName, changeTheme } = useTheme();
+export default function ProfileScreen() {
 
-  const { profile, logout } = useAuth();
+    const router = useRouter();
 
-  const styles = createStyles(colors);
+    // Gestion du thème
+    const {
+        colors,
+        themeName,
+        changeTheme,
+    } = useTheme();
 
-  // Sections du profil
-  const sections = [
-    { titre: 'Mes favoris', icone: 'heart-outline' },
-    { titre: 'Mes playlists', icone: 'musical-notes-outline' },
-    { titre: "Historique d'écoute", icone: 'time-outline' },
-    { titre: 'Mes statistiques', icone: 'stats-chart-outline' },
-    { titre: 'Paramètres', icone: 'settings-outline' },
-  ];
+    // Informations du profil actif
+    const {
+        profile,
+        logout,
+    } = useAuth();
 
-  // Thèmes disponibles
-  const themeOptions = [
-    { id: 'dark', icone: 'moon-outline' },
-    { id: 'light', icone: 'sunny-outline' },
-    { id: 'midnight', icone: 'sparkles-outline' },
-  ];
+    // Statistiques de la bibliothèque
+    const {
+        totalFavorites,
+        totalPlaylists,
+    } = useLibrary();
 
-  return (
-    <SafeAreaView
-      style={styles.container}
-      edges={['top', 'left', 'right']}
-    >
-      <ScrollView contentContainerStyle={styles.content}>
+    const styles = createStyles(colors);
 
-        <Text style={styles.title}>Mon profil</Text>
+    // Sections du profil
+    const sections = [
+        {
+            id: 'favorites',
+            titre: 'Mes favoris',
+            icone: 'heart-outline',
+            route: '/favoris',
+            count: totalFavorites,
+        },
+        {
+            id: 'playlists',
+            titre: 'Mes playlists',
+            icone: 'musical-notes-outline',
+            route: '/playlists',
+            count: totalPlaylists,
+        },
+        {
+            id: 'history',
+            titre: "Historique d'écoute",
+            icone: 'time-outline',
+            route: null,
+            count: null,
+        },
+        {
+            id: 'statistics',
+            titre: 'Mes statistiques',
+            icone: 'stats-chart-outline',
+            route: null,
+            count: null,
+        },
+        {
+            id: 'settings',
+            titre: 'Paramètres',
+            icone: 'settings-outline',
+            route: null,
+            count: null,
+        },
+    ];
 
-        {/* Informations de l'utilisateur */}
-        <View style={styles.profileContainer}>
+    // Options de thèmes
+    const themeOptions = [
+        {
+            id: 'dark',
+            icone: 'moon-outline',
+        },
+        {
+            id: 'light',
+            icone: 'sunny-outline',
+        },
+        {
+            id: 'midnight',
+            icone: 'sparkles-outline',
+        },
+    ];
 
-          <View style={styles.avatar}>
-            <Ionicons
-              name="person"
-              size={45}
-              color={colors.primary}
-            />
-          </View>
+    // Navigation vers une section
+    const handleSectionPress = (section) => {
 
-          <Text style={styles.username}>
-            {profile?.name || 'Utilisateur'}
-          </Text>
+        if (section.route) {
 
-          <Text style={styles.subtitle}>
-            {profile?.role === 'admin'
-              ? 'Administrateur'
-              : 'Mon univers musical'}
-          </Text>
+            router.push(section.route);
 
-        </View>
+            return;
 
-        {/* Menu du profil */}
-        {sections.map((section) => (
-          <View
-            key={section.titre}
-            style={styles.menuItem}
-          >
-            <Ionicons
-              name={section.icone}
-              size={24}
-              color={colors.primary}
-            />
+        }
 
-            <Text style={styles.menuText}>
-              {section.titre}
-            </Text>
+        // Sections pas encore implémentées
+        Alert.alert(
+            section.titre,
+            'Cette fonctionnalité sera bientôt disponible.'
+        );
 
-            <Ionicons
-              name="chevron-forward"
-              size={20}
-              color={colors.textSecondary}
-            />
-          </View>
-        ))}
+    };
 
-        {/* Sélection du thème */}
-        <Text style={styles.sectionTitle}>
-          Apparence
-        </Text>
+    // Déconnexion avec confirmation
+    const handleLogout = () => {
 
-        <Text style={styles.subtitle}>
-          Personnalisez votre expérience musicale.
-        </Text>
+        Alert.alert(
+            'Déconnexion',
+            'Voulez-vous vraiment vous déconnecter ?',
+            [
+                {
+                    text: 'Annuler',
+                    style: 'cancel',
+                },
+                {
+                    text: 'Se déconnecter',
+                    style: 'destructive',
+                    onPress: logout,
+                },
+            ],
+            {
+                cancelable: true,
+            }
+        );
 
-        <View style={styles.themeContainer}>
+    };
 
-          {themeOptions.map((option) => {
+    return (
+        <SafeAreaView
+            style={styles.container}
+            edges={['top', 'left', 'right']}
+        >
 
-            // Vérifie si ce thème est sélectionné
-            const isActive = themeName === option.id;
+            <ScrollView
+                contentContainerStyle={styles.content}
+                showsVerticalScrollIndicator={false}
+            >
 
-            return (
-              <Pressable
-                key={option.id}
-                onPress={() => changeTheme(option.id)}
-                accessibilityRole="button"
-                accessibilityState={{ selected: isActive }}
-                style={[
-                  styles.themeButton,
-                  isActive && styles.activeThemeButton,
-                ]}
-              >
-                <Ionicons
-                  name={option.icone}
-                  size={26}
-                  color={
-                    isActive
-                      ? colors.primary
-                      : colors.textSecondary
-                  }
-                />
-
-                <Text
-                  style={[
-                    styles.themeText,
-                    isActive && styles.activeThemeText,
-                  ]}
-                >
-                  {themes[option.id].name}
+                {/* Titre de la page */}
+                <Text style={styles.pageTitle}>
+                    Profil
                 </Text>
 
-                {isActive && (
-                  <Ionicons
-                    name="checkmark-circle"
-                    size={18}
-                    color={colors.primary}
-                  />
-                )}
+                {/* Informations du profil */}
+                <View style={styles.profileContainer}>
 
-              </Pressable>
-            );
-          })}
+                    <View style={styles.avatar}>
 
-        </View>
+                        <Ionicons
+                            name={
+                                profile?.role === 'admin'
+                                    ? 'shield-checkmark-outline'
+                                    : 'person-outline'
+                            }
+                            size={45}
+                            color={colors.primary}
+                        />
 
-        <Pressable
-          style={styles.logoutButton}
-          onPress={logout}
-          accessibilityRole="button"
-        >
-          <Ionicons
-            name="log-out-outline"
-            size={22}
-            color={colors.error}
-          />
+                    </View>
 
-          <Text style={styles.logoutText}>
-            Se déconnecter
-          </Text>
-        </Pressable>
+                    <Text style={styles.profileName}>
+                        {profile?.name || 'Utilisateur'}
+                    </Text>
 
-      </ScrollView>
-    </SafeAreaView>
-  );
+                    <Text style={styles.profileSubtitle}>
+
+                        {profile?.role === 'admin'
+                            ? 'Administrateur'
+                            : 'Mon univers musical'}
+
+                    </Text>
+
+                </View>
+
+                {/* Bibliothèque */}
+                <Text style={styles.sectionTitle}>
+                    Ma bibliothèque
+                </Text>
+
+                <View style={styles.sectionsContainer}>
+
+                    {sections.map((section) => (
+
+                        <Pressable
+                            key={section.id}
+                            style={({ pressed }) => [
+                                styles.sectionRow,
+                                {
+                                    opacity: pressed
+                                        ? 0.7
+                                        : 1,
+                                },
+                            ]}
+                            onPress={() =>
+                                handleSectionPress(section)
+                            }
+                            accessibilityRole="button"
+                            accessibilityLabel={
+                                section.count !== null
+                                    ? `${section.titre}, ${section.count}`
+                                    : section.titre
+                            }
+                        >
+
+                            {/* Icône */}
+                            <View style={styles.sectionIcon}>
+
+                                <Ionicons
+                                    name={section.icone}
+                                    size={24}
+                                    color={colors.primary}
+                                />
+
+                            </View>
+
+                            {/* Nom de la section */}
+                            <Text style={styles.sectionText}>
+                                {section.titre}
+                            </Text>
+
+                            {/* Compteur dynamique */}
+                            {section.count !== null && (
+
+                                <View style={styles.countContainer}>
+
+                                    <Text style={styles.countText}>
+                                        {section.count}
+                                    </Text>
+
+                                </View>
+
+                            )}
+
+                            {/* Indicateur de navigation */}
+                            <Ionicons
+                                name="chevron-forward"
+                                size={20}
+                                color={colors.textSecondary}
+                            />
+
+                        </Pressable>
+
+                    ))}
+
+                </View>
+
+                {/* Apparence */}
+                <Text style={styles.sectionTitle}>
+                    Apparence
+                </Text>
+
+                <Text style={styles.themeDescription}>
+                    Personnalisez votre expérience musicale.
+                </Text>
+
+                <View style={styles.themesContainer}>
+
+                    {themeOptions.map((option) => {
+
+                        const isActive =
+                            themeName === option.id;
+
+                        return (
+                            <Pressable
+                                key={option.id}
+                                style={[
+                                    styles.themeCard,
+                                    isActive &&
+                                        styles.activeThemeCard,
+                                ]}
+                                onPress={() =>
+                                    changeTheme(option.id)
+                                }
+                                accessibilityRole="button"
+                                accessibilityLabel={
+                                    `Thème ${themes[option.id].name}`
+                                }
+                                accessibilityState={{
+                                    selected: isActive,
+                                }}
+                            >
+
+                                <Ionicons
+                                    name={option.icone}
+                                    size={28}
+                                    color={
+                                        isActive
+                                            ? colors.primary
+                                            : colors.textSecondary
+                                    }
+                                />
+
+                                <Text
+                                    style={[
+                                        styles.themeName,
+                                        isActive &&
+                                            styles.activeThemeName,
+                                    ]}
+                                >
+
+                                    {themes[option.id].name}
+
+                                </Text>
+
+                                {isActive && (
+
+                                    <Ionicons
+                                        name="checkmark-circle"
+                                        size={18}
+                                        color={colors.primary}
+                                        style={styles.themeCheck}
+                                    />
+
+                                )}
+
+                            </Pressable>
+                        );
+
+                    })}
+
+                </View>
+
+                {/* Déconnexion */}
+                <Pressable
+                    style={styles.logoutButton}
+                    onPress={handleLogout}
+                    accessibilityRole="button"
+                    accessibilityLabel="Se déconnecter"
+                >
+
+                    <Ionicons
+                        name="log-out-outline"
+                        size={24}
+                        color={colors.error}
+                    />
+
+                    <Text style={styles.logoutText}>
+                        Se déconnecter
+                    </Text>
+
+                </Pressable>
+
+                {/* Informations de l'application */}
+                <View style={styles.footer}>
+
+                    <Text style={styles.footerTitle}>
+                        MV Beats
+                    </Text>
+
+                    <Text style={styles.footerText}>
+                        Votre univers musical
+                    </Text>
+
+                    <Text style={styles.versionText}>
+                        Version 1.0.0
+                    </Text>
+
+                </View>
+
+            </ScrollView>
+
+        </SafeAreaView>
+    );
 }
 
+// Styles dynamiques
 const createStyles = (colors) =>
-  StyleSheet.create({
+    StyleSheet.create({
 
-    container: {
-      flex: 1,
-      backgroundColor: colors.background,
-    },
+        container: {
+            flex: 1,
+            backgroundColor: colors.background,
+        },
 
-    content: {
-      padding: 20,
-      paddingBottom: 30,
-    },
+        content: {
+            padding: 20,
+            paddingBottom: 30,
+        },
 
-    title: {
-      color: colors.text,
-      fontSize: 28,
-      fontWeight: 'bold',
-    },
+        pageTitle: {
+            color: colors.text,
+            fontSize: 28,
+            fontWeight: 'bold',
+            marginBottom: 25,
+        },
 
-    profileContainer: {
-      alignItems: 'center',
-      marginVertical: 30,
-    },
+        // Informations du profil
+        profileContainer: {
+            alignItems: 'center',
+            marginBottom: 30,
+        },
 
-    avatar: {
-      width: 90,
-      height: 90,
-      borderRadius: 45,
-      backgroundColor: colors.card,
-      justifyContent: 'center',
-      alignItems: 'center',
-    },
+        avatar: {
+            width: 95,
+            height: 95,
+            borderRadius: 47.5,
+            backgroundColor: colors.card,
+            alignItems: 'center',
+            justifyContent: 'center',
+            borderWidth: 2,
+            borderColor: colors.primary,
+            marginBottom: 15,
+        },
 
-    username: {
-      color: colors.text,
-      fontSize: 22,
-      fontWeight: 'bold',
-      marginTop: 12,
-    },
+        profileName: {
+            color: colors.text,
+            fontSize: 24,
+            fontWeight: 'bold',
+        },
 
-    subtitle: {
-      color: colors.textSecondary,
-      marginTop: 5,
-    },
+        profileSubtitle: {
+            color: colors.textSecondary,
+            fontSize: 14,
+            marginTop: 6,
+        },
 
-    menuItem: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      backgroundColor: colors.surface,
-      padding: 16,
-      borderRadius: 10,
-      marginBottom: 10,
-    },
+        // Titres des sections
+        sectionTitle: {
+            color: colors.text,
+            fontSize: 21,
+            fontWeight: 'bold',
+            marginTop: 10,
+            marginBottom: 15,
+        },
 
-    menuText: {
-      flex: 1,
-      color: colors.text,
-      fontSize: 16,
-      marginLeft: 15,
-    },
+        // Bibliothèque
+        sectionsContainer: {
+            gap: 10,
+            marginBottom: 25,
+        },
 
-    sectionTitle: {
-      color: colors.text,
-      fontSize: 21,
-      fontWeight: 'bold',
-      marginTop: 25,
-    },
+        sectionRow: {
+            flexDirection: 'row',
+            alignItems: 'center',
+            backgroundColor: colors.surface,
+            borderRadius: 12,
+            padding: 14,
+            minHeight: 65,
+            gap: 12,
+        },
 
-    themeContainer: {
-      flexDirection: 'row',
-      gap: 10,
-      marginTop: 15,
-    },
+        sectionIcon: {
+            width: 38,
+            height: 38,
+            borderRadius: 10,
+            backgroundColor: colors.card,
+            alignItems: 'center',
+            justifyContent: 'center',
+        },
 
-    themeButton: {
-      flex: 1,
-      minHeight: 110,
-      backgroundColor: colors.surface,
-      borderRadius: 12,
-      borderWidth: 2,
-      borderColor: colors.border,
-      alignItems: 'center',
-      justifyContent: 'center',
-      padding: 10,
-      gap: 8,
-    },
+        sectionText: {
+            flex: 1,
+            color: colors.text,
+            fontSize: 16,
+            fontWeight: '500',
+        },
 
-    activeThemeButton: {
-      borderColor: colors.primary,
-    },
+        // Compteurs dynamiques
+        countContainer: {
+            minWidth: 30,
+            height: 28,
+            borderRadius: 14,
+            backgroundColor: colors.card,
+            alignItems: 'center',
+            justifyContent: 'center',
+            paddingHorizontal: 8,
+        },
 
-    themeText: {
-      color: colors.textSecondary,
-      fontSize: 13,
-      fontWeight: '600',
-    },
+        countText: {
+            color: colors.textSecondary,
+            fontSize: 13,
+            fontWeight: '600',
+        },
 
-    activeThemeText: {
-      color: colors.primary,
-    },
-    logoutButton: {
-  flexDirection: 'row',
-  alignItems: 'center',
-  justifyContent: 'center',
-  gap: 10,
-  padding: 16,
-  marginTop: 30,
-  marginBottom: 20,
-  borderWidth: 1,
-  borderColor: colors.error,
-  borderRadius: 12,
-},
+        // Apparence
+        themeDescription: {
+            color: colors.textSecondary,
+            fontSize: 14,
+            marginBottom: 15,
+        },
 
-logoutText: {
-  color: colors.error,
-  fontSize: 16,
-  fontWeight: '600',
-},
+        themesContainer: {
+            flexDirection: 'row',
+            gap: 10,
+        },
 
-  });
+        themeCard: {
+            flex: 1,
+            backgroundColor: colors.surface,
+            borderWidth: 1,
+            borderColor: colors.border,
+            borderRadius: 12,
+            paddingVertical: 20,
+            paddingHorizontal: 5,
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: 10,
+            position: 'relative',
+        },
+
+        activeThemeCard: {
+            borderColor: colors.primary,
+            borderWidth: 2,
+        },
+
+        themeName: {
+            color: colors.textSecondary,
+            fontSize: 13,
+            fontWeight: '500',
+        },
+
+        activeThemeName: {
+            color: colors.primary,
+            fontWeight: '600',
+        },
+
+        themeCheck: {
+            position: 'absolute',
+            top: 5,
+            right: 5,
+        },
+
+        // Déconnexion
+        logoutButton: {
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: 10,
+            padding: 16,
+            marginTop: 30,
+            marginBottom: 20,
+            borderWidth: 1,
+            borderColor: colors.error,
+            borderRadius: 12,
+        },
+
+        logoutText: {
+            color: colors.error,
+            fontSize: 16,
+            fontWeight: '600',
+        },
+
+        // Pied de page
+        footer: {
+            alignItems: 'center',
+            marginTop: 10,
+            paddingVertical: 15,
+            gap: 5,
+        },
+
+        footerTitle: {
+            color: colors.primary,
+            fontSize: 18,
+            fontWeight: 'bold',
+        },
+
+        footerText: {
+            color: colors.textSecondary,
+            fontSize: 13,
+        },
+
+        versionText: {
+            color: colors.textSecondary,
+            fontSize: 11,
+            marginTop: 5,
+        },
+
+    });
