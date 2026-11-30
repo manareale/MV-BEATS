@@ -15,6 +15,7 @@ import { useRouter } from 'expo-router';
 // Contextes
 import { useTheme } from '../../contexts/ThemeContext';
 import { useAuth } from '../../contexts/AuthContext';
+import { usePlayer } from '../../contexts/PlayerContext';
 
 // Composants réutilisables
 import SongCard from '../../components/SongCard';
@@ -40,6 +41,10 @@ export default function HomeScreen() {
   // Profil actif
   const { profile } = useAuth();
 
+  // Lecteur musical
+  const { playOrToggle } = usePlayer();
+
+  // Styles dynamiques
   const styles = createStyles(colors);
 
   // Calcul des statistiques temporaires
@@ -73,7 +78,8 @@ export default function HomeScreen() {
     },
   ];
 
-  // Actions temporaires du prototype
+  // Afficher les informations d'une chanson
+  // Temporaire en attendant la page Détail chanson
   const handleSongPress = (song) => {
     Alert.alert(
       song.title,
@@ -81,13 +87,12 @@ export default function HomeScreen() {
     );
   };
 
+  // Démarrer, mettre en pause ou reprendre une chanson
   const handlePlaySong = (song) => {
-    Alert.alert(
-      'Lecteur musical',
-      `Lecture simulée : ${song.title}`
-    );
+    playOrToggle(song);
   };
 
+  // Afficher les informations d'une playlist
   const handlePlaylistPress = (playlist) => {
     Alert.alert(
       playlist.name,
@@ -95,6 +100,7 @@ export default function HomeScreen() {
     );
   };
 
+  // Afficher les informations d'un artiste
   const handleArtistPress = (artist) => {
     Alert.alert(
       'Artiste',
@@ -126,11 +132,13 @@ export default function HomeScreen() {
             accessibilityRole="button"
             accessibilityLabel="Ouvrir mon profil"
           >
+
             <Ionicons
               name="person-outline"
               size={22}
               color={colors.primary}
             />
+
           </Pressable>
 
         </View>
@@ -190,7 +198,7 @@ export default function HomeScreen() {
 
         </ScrollView>
 
-        {/* Chansons */}
+        {/* Sélection musicale */}
         <SectionHeader
           title="Sélection musicale"
           onSeeAll={() => router.push('/explorer')}
@@ -205,7 +213,7 @@ export default function HomeScreen() {
           />
         ))}
 
-        {/* Artistes */}
+        {/* Artistes populaires */}
         <SectionHeader title="Artistes populaires" />
 
         <ScrollView
@@ -229,7 +237,7 @@ export default function HomeScreen() {
   );
 }
 
-// Styles dynamiques
+// Styles dynamiques selon le thème actif
 const createStyles = (colors) =>
   StyleSheet.create({
 
