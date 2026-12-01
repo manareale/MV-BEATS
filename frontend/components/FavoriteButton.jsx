@@ -1,86 +1,135 @@
 
-import {
-  Pressable,
-  StyleSheet,
-} from 'react-native';
+import { Pressable, StyleSheet } from 'react-native';
 
 import { Ionicons } from '@expo/vector-icons';
 
-// Contexte du thème
-import { useTheme } from '../contexts/ThemeContext';
+import Animated, {
+    useSharedValue,
+    useAnimatedStyle,
+    withSequence,
+    withTiming,
+    withSpring,
+} from 'react-native-reanimated';
 
-// Contexte de la bibliothèque
+import { useTheme } from '../contexts/ThemeContext';
 import { useLibrary } from '../contexts/LibraryContext';
 
-// Composant réutilisable des favoris
 export default function FavoriteButton({
-  songId,
-  size = 24,
+    songId,
+    size = 24,
 }) {
 
-  // Récupérer les couleurs du thème actif
-  const { colors } = useTheme();
+    // Récupérer le thème actif
+    const { colors } = useTheme();
 
-  // Récupérer les fonctions des favoris
-  const {
-    isFavorite,
-    toggleFavorite,
-  } = useLibrary();
+    // Récupérer les fonctions des favoris
+    const { isFavorite, toggleFavorite } = useLibrary();
 
-  // Vérifier si la chanson est favorite
-  const favorite = isFavorite(songId);
+    // Vérifier si la chanson est dans les favoris
+    const favorite = isFavorite(songId);
 
-  // Ajouter ou retirer la chanson des favoris
-  const handlePress = () => {
-    toggleFavorite(songId);
-  };
+    // Valeur animée de la taille du coeur
+    const scale = useSharedValue(1);
 
-  return (
-    <Pressable
-      style={({ pressed }) => [
-        styles.button,
-        {
-          opacity: pressed ? 0.6 : 1,
-        },
-      ]}
-      onPress={handlePress}
-      accessibilityRole="button"
-      accessibilityLabel={
-        favorite
-          ? 'Retirer des favoris'
-          : 'Ajouter aux favoris'
-      }
-      accessibilityState={{
-        selected: favorite,
-      }}
-    >
+    // Style animé
+    const animatedStyle = useAnimatedStyle(() => {
 
-      <Ionicons
-        name={
-          favorite
-            ? 'heart'
-            : 'heart-outline'
+        return {
+            transform: [
+                { scale: scale.value },
+            ],
+        };
+
+    });
+
+    // Gestion du clic sur le coeur
+    const handlePress = () => {
+
+        if (!favorite) {
+
+            // Animation lors de l'ajout
+            scale.value = withSequence(
+
+                withTiming(1.3, {
+                    duration: 120,
+                }),
+
+                withSpring(1, {
+                    damping: 12,
+                    stiffness: 200,
+                })
+
+            );
+
+        } else {
+
+            // Animation lors du retrait
+            scale.value = withSequence(
+
+                withTiming(0.8, {
+                    duration: 100,
+                }),
+
+                withTiming(1, {
+                    duration: 150,
+                })
+
+            );
+
         }
-        size={size}
-        color={
-          favorite
-            ? colors.primary
-            : colors.textSecondary
-        }
-      />
 
-    </Pressable>
-  );
+        // Ajouter ou retirer la chanson
+        toggleFavorite(songId);
+
+    };
+
+    return (
+
+        <Pressable
+            style={styles.button}
+            onPress={handlePress}
+            accessibilityRole="button"
+            accessibilityLabel={
+                favorite
+                    ? 'Retirer des favoris'
+                    : 'Ajouter aux favoris'
+            }
+            accessibilityState={{
+                selected: favorite,
+            }}
+        >
+
+            <Animated.View style={animatedStyle}>
+
+                <Ionicons
+                    name={
+                        favorite
+                            ? 'heart'
+                            : 'heart-outline'
+                    }
+                    size={size}
+                    color={
+                        favorite
+                            ? colors.primary
+                            : colors.textSecondary
+                    }
+                />
+
+            </Animated.View>
+
+        </Pressable>
+
+    );
+
 }
 
-// Styles du composant
 const styles = StyleSheet.create({
 
-  button: {
-    minWidth: 44,
-    minHeight: 44,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
+    button: {
+        minWidth: 44,
+        minHeight: 44,
+        alignItems: 'center',
+        justifyContent: 'center',
+    },
 
 });
