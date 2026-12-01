@@ -1,223 +1,242 @@
 
 import {
-  View,
-  Text,
-  Image,
-  Pressable,
-  StyleSheet,
+    View,
+    Text,
+    Image,
+    Pressable,
+    StyleSheet,
 } from 'react-native';
 
 import { Ionicons } from '@expo/vector-icons';
 
-// Contexte du thème
-import { useTheme } from '../contexts/ThemeContext';
+import Animated, {
+    SlideInDown,
+    SlideOutDown,
+} from 'react-native-reanimated';
 
-// Contexte du lecteur musical
+import { useTheme } from '../contexts/ThemeContext';
 import { usePlayer } from '../contexts/PlayerContext';
 
 export default function MiniPlayer({ onOpen }) {
 
-  const { colors } = useTheme();
+    // Récupérer le thème actif
+    const { colors } = useTheme();
 
-  const {
-    currentSong,
-    isPlaying,
-    progress,
-    togglePlay,
-    nextSong,
-  } = usePlayer();
+    // Récupérer les informations du lecteur
+    const {
+        currentSong,
+        isPlaying,
+        progress,
+        togglePlay,
+        nextSong,
+    } = usePlayer();
 
-  const styles = createStyles(colors);
+    const styles = createStyles(colors);
 
-  // Ne rien afficher si aucune chanson
-  // n'est sélectionnée
-  if (!currentSong) {
-    return null;
-  }
+    // Ne rien afficher si aucune chanson
+    // n'est sélectionnée
+    if (!currentSong) {
+        return null;
+    }
 
-  return (
-    <View style={styles.container}>
+    return (
 
-      <View style={styles.playerRow}>
-
-        {/* Informations de la chanson */}
-        <Pressable
-          style={styles.songInfo}
-          onPress={onOpen}
-          accessibilityRole="button"
-          accessibilityLabel="Ouvrir le lecteur musical"
-          disabled={!onOpen}
+        <Animated.View
+            entering={SlideInDown.duration(350)}
+            exiting={SlideOutDown.duration(250)}
+            style={styles.container}
         >
 
-          {/* Pochette */}
-          {currentSong.image ? (
+            <View style={styles.content}>
 
-            <Image
-              source={{ uri: currentSong.image }}
-              style={styles.cover}
-            />
+                {/* Informations de la chanson */}
+                <Pressable
+                    style={styles.songInfo}
+                    onPress={onOpen}
+                    accessibilityRole="button"
+                    accessibilityLabel="Ouvrir le lecteur musical"
+                >
 
-          ) : (
+                    {/* Pochette de la chanson */}
+                    {currentSong.image ? (
 
-            <View style={styles.coverPlaceholder}>
+                        <Image
+                            source={{
+                                uri: currentSong.image,
+                            }}
+                            style={styles.image}
+                        />
 
-              <Ionicons
-                name="musical-notes"
-                size={25}
-                color={colors.primary}
-              />
+                    ) : (
+
+                        <View style={styles.imagePlaceholder}>
+
+                            <Ionicons
+                                name="musical-notes"
+                                size={24}
+                                color={colors.primary}
+                            />
+
+                        </View>
+
+                    )}
+
+                    {/* Titre et artiste */}
+                    <View style={styles.textContainer}>
+
+                        <Text
+                            style={styles.title}
+                            numberOfLines={1}
+                        >
+                            {currentSong.title}
+                        </Text>
+
+                        <Text
+                            style={styles.artist}
+                            numberOfLines={1}
+                        >
+                            {currentSong.artist}
+                        </Text>
+
+                    </View>
+
+                </Pressable>
+
+                {/* Bouton lecture / pause */}
+                <Pressable
+                    style={styles.controlButton}
+                    onPress={togglePlay}
+                    accessibilityRole="button"
+                    accessibilityLabel={
+                        isPlaying
+                            ? 'Mettre en pause'
+                            : 'Reprendre la lecture'
+                    }
+                >
+
+                    <Ionicons
+                        name={
+                            isPlaying
+                                ? 'pause'
+                                : 'play'
+                        }
+                        size={27}
+                        color={colors.text}
+                    />
+
+                </Pressable>
+
+                {/* Bouton chanson suivante */}
+                <Pressable
+                    style={styles.controlButton}
+                    onPress={nextSong}
+                    accessibilityRole="button"
+                    accessibilityLabel="Chanson suivante"
+                >
+
+                    <Ionicons
+                        name="play-skip-forward"
+                        size={24}
+                        color={colors.text}
+                    />
+
+                </Pressable>
 
             </View>
 
-          )}
+            {/* Barre de progression */}
+            <View style={styles.progressContainer}>
 
-          {/* Titre et artiste */}
-          <View style={styles.textContainer}>
+                <View
+                    style={[
+                        styles.progressBar,
+                        {
+                            width: `${Math.max(
+                                0,
+                                Math.min(progress || 0, 1)
+                            ) * 100}%`,
+                        },
+                    ]}
+                />
 
-            <Text
-              style={styles.title}
-              numberOfLines={1}
-            >
-              {currentSong.title}
-            </Text>
+            </View>
 
-            <Text
-              style={styles.artist}
-              numberOfLines={1}
-            >
-              {currentSong.artist}
-            </Text>
+        </Animated.View>
 
-          </View>
+    );
 
-        </Pressable>
-
-        {/* Bouton lecture / pause */}
-        <Pressable
-          style={styles.controlButton}
-          onPress={togglePlay}
-          accessibilityRole="button"
-          accessibilityLabel={
-            isPlaying ? 'Mettre en pause' : 'Écouter'
-          }
-        >
-
-          <Ionicons
-            name={isPlaying ? 'pause' : 'play'}
-            size={27}
-            color={colors.text}
-          />
-
-        </Pressable>
-
-        {/* Chanson suivante */}
-        <Pressable
-          style={styles.controlButton}
-          onPress={nextSong}
-          accessibilityRole="button"
-          accessibilityLabel="Chanson suivante"
-        >
-
-          <Ionicons
-            name="play-skip-forward"
-            size={25}
-            color={colors.text}
-          />
-
-        </Pressable>
-
-      </View>
-
-      {/* Barre de progression */}
-      <View style={styles.progressBar}>
-
-        <View
-          style={[
-            styles.progressFill,
-            {
-              width: `${progress * 100}%`,
-            },
-          ]}
-        />
-
-      </View>
-
-    </View>
-  );
 }
 
-// Styles dynamiques selon le thème
-const createStyles = (colors) =>
-  StyleSheet.create({
+const createStyles = (colors) => StyleSheet.create({
 
     container: {
-      backgroundColor: colors.card,
-      borderRadius: 12,
-      marginHorizontal: 8,
-      marginBottom: 5,
-      overflow: 'hidden',
+        backgroundColor: colors.surface,
+        marginHorizontal: 8,
+        marginBottom: 5,
+        borderRadius: 10,
+        overflow: 'hidden',
     },
 
-    playerRow: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      padding: 8,
-      gap: 5,
+    content: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        padding: 8,
+        gap: 4,
     },
 
     songInfo: {
-      flex: 1,
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 10,
+        flex: 1,
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 10,
     },
 
-    cover: {
-      width: 45,
-      height: 45,
-      borderRadius: 6,
+    image: {
+        width: 45,
+        height: 45,
+        borderRadius: 6,
     },
 
-    coverPlaceholder: {
-      width: 45,
-      height: 45,
-      borderRadius: 6,
-      backgroundColor: colors.surface,
-      justifyContent: 'center',
-      alignItems: 'center',
+    imagePlaceholder: {
+        width: 45,
+        height: 45,
+        borderRadius: 6,
+        backgroundColor: colors.card,
+        alignItems: 'center',
+        justifyContent: 'center',
     },
 
     textContainer: {
-      flex: 1,
+        flex: 1,
     },
 
     title: {
-      color: colors.text,
-      fontSize: 14,
-      fontWeight: '600',
+        color: colors.text,
+        fontSize: 14,
+        fontWeight: '600',
     },
 
     artist: {
-      color: colors.textSecondary,
-      fontSize: 12,
-      marginTop: 3,
+        color: colors.textSecondary,
+        fontSize: 12,
+        marginTop: 4,
     },
 
     controlButton: {
-      width: 44,
-      height: 44,
-      justifyContent: 'center',
-      alignItems: 'center',
+        width: 44,
+        height: 44,
+        alignItems: 'center',
+        justifyContent: 'center',
+    },
+
+    progressContainer: {
+        height: 3,
+        backgroundColor: colors.border,
     },
 
     progressBar: {
-      height: 3,
-      backgroundColor: colors.border,
+        height: '100%',
+        backgroundColor: colors.primary,
     },
 
-    progressFill: {
-      height: '100%',
-      backgroundColor: colors.primary,
-    },
-
-  });
+});
