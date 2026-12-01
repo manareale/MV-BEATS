@@ -112,6 +112,7 @@ export default function ExplorerScreen() {
     };
 
     return (
+
         <SafeAreaView
             style={styles.container}
             edges={['top', 'left', 'right']}
@@ -326,7 +327,9 @@ export default function ExplorerScreen() {
             </ScrollView>
 
         </SafeAreaView>
+
     );
+
 }
 
 const createStyles = (colors) =>
