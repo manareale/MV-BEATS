@@ -69,6 +69,7 @@ CREATE TABLE IF NOT EXISTS playlists (
     name VARCHAR(150) NOT NULL,
     description TEXT,
     is_deleted BOOLEAN NOT NULL DEFAULT FALSE,
+    client_operation_id VARCHAR(64) NULL UNIQUE,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
         ON UPDATE CURRENT_TIMESTAMP,
@@ -87,7 +88,10 @@ CREATE TABLE IF NOT EXISTS playlist_songs (
     playlist_id INT NOT NULL,
     song_id INT NOT NULL,
     position INT NOT NULL DEFAULT 0,
+    is_deleted BOOLEAN NOT NULL DEFAULT FALSE,
     added_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        ON UPDATE CURRENT_TIMESTAMP,
 
     UNIQUE KEY uq_playlist_song (playlist_id, song_id),
 
@@ -107,7 +111,10 @@ CREATE TABLE IF NOT EXISTS favorites (
     profile_id INT NOT NULL,
     song_id INT NOT NULL,
     is_deleted BOOLEAN NOT NULL DEFAULT FALSE,
+    client_operation_id VARCHAR(64) NULL UNIQUE,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        ON UPDATE CURRENT_TIMESTAMP,
 
     UNIQUE KEY uq_favorite (profile_id, song_id),
 
