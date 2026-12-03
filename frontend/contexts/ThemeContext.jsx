@@ -1,24 +1,21 @@
-
 import { createContext, useContext, useState } from 'react';
 import { themes } from '../constants/themes';
 
-// Création du contexte
 const ThemeContext = createContext(null);
 
-// Provider qui partage le thème dans toute l'application
 export function ThemeProvider({ children }) {
-
-  // Le thème sombre est sélectionné par défaut
   const [themeName, setThemeName] = useState('dark');
 
-  // Récupération des couleurs du thème actif
-  const colors = themes[themeName];
+  const colors = themes[themeName] ?? themes.dark;
 
-  // Fonction permettant de changer de thème
   const changeTheme = (newTheme) => {
     if (Object.hasOwn(themes, newTheme)) {
       setThemeName(newTheme);
     }
+  };
+
+  const toggleTheme = () => {
+    setThemeName((prev) => (prev === 'dark' ? 'light' : 'dark'));
   };
 
   return (
@@ -27,6 +24,7 @@ export function ThemeProvider({ children }) {
         themeName,
         colors,
         changeTheme,
+        toggleTheme,
       }}
     >
       {children}
@@ -34,7 +32,6 @@ export function ThemeProvider({ children }) {
   );
 }
 
-// Hook personnalisé pour accéder au contexte
 export function useTheme() {
   const context = useContext(ThemeContext);
 
