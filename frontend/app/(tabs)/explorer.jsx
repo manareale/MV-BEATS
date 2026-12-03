@@ -1,5 +1,5 @@
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
 import {
     View,
@@ -27,6 +27,7 @@ import {
     artists,
     categories,
 } from '../../data/mockData';
+import { fetchSongs } from '../../services/songs.api';
 
 export default function ExplorerScreen() {
 
@@ -37,26 +38,51 @@ export default function ExplorerScreen() {
 
     const styles = createStyles(colors);
 
-    const [searchQuery, setSearchQuery] = useState('');
-    const [selectedCategory, setSelectedCategory] =
-        useState(null);
+    const [songs, setSongs] = useState([]);
+    const [loading, setLoading] = useState(true);
+    const [error, setError] = useState(null);
 
-    const normalizedQuery =
-        searchQuery.trim().toLowerCase();
+    const [searchQuery, setSearchQuery] = useState('');
+    const [selectedCategory, setSelectedCategory] = useState(null);
+
+    useEffect(() => {
+        let isMounted = true;
+
+        async function loadSongs() {
+            try {
+                setLoading(true);
+                setError(null);
+                const data = await fetchSongs();
+                if (isMounted) setSongs(data);
+            } catch (err) {
+                if (isMounted) setError(err.message || 'Impossible de charger les chansons.');
+            } finally {
+                if (isMounted) setLoading(false);
+            }
+        }
+
+        loadSongs();
+        return () => {
+            isMounted = false;
+        };
+    }, []);
+    
+const normalizedQuery = searchQuery.trim().toLowerCase();
 
     // Filtrer les chansons
     const filteredSongs = songs.filter((song) => {
+        const title = (song.title ?? '').toLowerCase();
+        const artist = (song.artist ?? '').toLowerCase();
 
         const matchesSearch =
-            song.title.toLowerCase().includes(normalizedQuery) ||
-            song.artist.toLowerCase().includes(normalizedQuery);
+            title.includes(normalizedQuery) ||
+            artist.includes(normalizedQuery);
 
         const matchesCategory =
             selectedCategory === null ||
             song.categoryId === selectedCategory;
 
         return matchesSearch && matchesCategory;
-
     });
 
     const isFiltering =
@@ -69,41 +95,33 @@ export default function ExplorerScreen() {
 
     // Sélectionner une catégorie
     const handleCategoryPress = (category) => {
-
         setSelectedCategory((previous) =>
             previous === category.id
                 ? null
                 : category.id
         );
-
     };
 
     // Rechercher les chansons d'un artiste
     const handleArtistPress = (artist) => {
-
         setSearchQuery(artist.name);
         setSelectedCategory(null);
-
     };
 
     // Réinitialiser les filtres
     const resetFilters = () => {
-
         setSearchQuery('');
         setSelectedCategory(null);
-
     };
 
     // Navigation vers Détail chanson
     const handleSongPress = (song) => {
-
         router.push({
             pathname: '/chanson/[id]',
             params: {
                 id: String(song.id),
             },
         });
-
     };
 
     // Lecture ou pause
@@ -116,13 +134,11 @@ export default function ExplorerScreen() {
             style={styles.container}
             edges={['top', 'left', 'right']}
         >
-
             <ScrollView
                 contentContainerStyle={styles.content}
                 showsVerticalScrollIndicator={false}
                 keyboardShouldPersistTaps="handled"
             >
-
                 {/* En-tête */}
                 <Text style={styles.title}>
                     Explorer
@@ -134,7 +150,6 @@ export default function ExplorerScreen() {
 
                 {/* Barre de recherche */}
                 <View style={styles.searchContainer}>
-
                     <Ionicons
                         name="search-outline"
                         size={23}
@@ -153,31 +168,24 @@ export default function ExplorerScreen() {
                     />
 
                     {searchQuery.length > 0 && (
-
                         <Pressable
                             onPress={() => setSearchQuery('')}
                             style={styles.clearButton}
                             accessibilityRole="button"
                             accessibilityLabel="Effacer la recherche"
                         >
-
                             <Ionicons
                                 name="close-circle"
                                 size={22}
                                 color={colors.textSecondary}
                             />
-
                         </Pressable>
-
                     )}
-
                 </View>
 
                 {/* Catégorie active */}
                 {activeCategory && (
-
                     <View style={styles.activeFilter}>
-
                         <Text style={styles.activeFilterText}>
                             {activeCategory.name}
                         </Text>
@@ -187,74 +195,53 @@ export default function ExplorerScreen() {
                             accessibilityRole="button"
                             accessibilityLabel="Retirer le filtre"
                         >
-
                             <Ionicons
                                 name="close"
                                 size={20}
                                 color={colors.primary}
                             />
-
                         </Pressable>
-
                     </View>
-
                 )}
 
                 {/* Catégories et artistes */}
                 {!isFiltering && (
-
                     <>
-
                         <View style={styles.section}>
-
                             <SectionHeader title="Catégories" />
 
                             <View style={styles.categoriesContainer}>
-
                                 {categories.map((category) => (
-
                                     <CategoryChip
                                         key={category.id}
                                         category={category}
                                         onPress={handleCategoryPress}
                                     />
-
                                 ))}
-
                             </View>
-
                         </View>
 
                         <View style={styles.section}>
-
                             <SectionHeader title="Artistes populaires" />
 
                             <ScrollView
                                 horizontal
                                 showsHorizontalScrollIndicator={false}
                             >
-
                                 {artists.map((artist) => (
-
                                     <ArtistCard
                                         key={artist.id}
                                         artist={artist}
                                         onPress={handleArtistPress}
                                     />
-
                                 ))}
-
                             </ScrollView>
-
                         </View>
-
                     </>
-
                 )}
 
                 {/* Liste des chansons */}
                 <View style={styles.section}>
-
                     <SectionHeader
                         title={
                             isFiltering
@@ -263,98 +250,105 @@ export default function ExplorerScreen() {
                         }
                     />
 
-                    <Text style={styles.resultCount}>
-
-                        {filteredSongs.length}{' '}
-
-                        {filteredSongs.length === 1
-                            ? 'chanson'
-                            : 'chansons'}
-
-                    </Text>
-
-                    {filteredSongs.length > 0 ? (
-
-                        filteredSongs.map((song) => (
-
-                            <SongCard
-                                key={song.id}
-                                song={song}
-                                onPress={handleSongPress}
-                                onPlay={handlePlaySong}
-                            />
-
-                        ))
-
-                    ) : (
-
+                    {loading ? (
                         <View style={styles.emptyContainer}>
-
+                            <ActivityIndicator
+                                size="large"
+                                color={colors.primary}
+                            />
+                            <Text style={styles.emptyText}>
+                                Chargement des chansons...
+                            </Text>
+                        </View>
+                    ) : error ? (
+                        <View style={styles.emptyContainer}>
                             <Ionicons
-                                name="search-outline"
+                                name="alert-circle-outline"
                                 size={65}
                                 color={colors.textSecondary}
                             />
-
                             <Text style={styles.emptyTitle}>
-                                Aucun résultat
+                                Erreur de chargement
                             </Text>
-
                             <Text style={styles.emptyText}>
-                                Essayez une autre recherche
-                                ou retirez les filtres.
+                                {error}
+                            </Text>
+                        </View>
+                    ) : (
+                        <>
+                            <Text style={styles.resultCount}>
+                                {filteredSongs.length}{' '}
+                                {filteredSongs.length === 1
+                                    ? 'chanson'
+                                    : 'chansons'}
                             </Text>
 
-                            <Pressable
-                                style={styles.resetButton}
-                                onPress={resetFilters}
-                                accessibilityRole="button"
-                            >
+                            {filteredSongs.length > 0 ? (
+                                filteredSongs.map((song) => (
+                                    <SongCard
+                                        key={song.id}
+                                        song={song}
+                                        onPress={handleSongPress}
+                                        onPlay={handlePlaySong}
+                                    />
+                                ))
+                            ) : (
+                                <View style={styles.emptyContainer}>
+                                    <Ionicons
+                                        name="search-outline"
+                                        size={65}
+                                        color={colors.textSecondary}
+                                    />
 
-                                <Text style={styles.resetButtonText}>
-                                    Réinitialiser les filtres
-                                </Text>
+                                    <Text style={styles.emptyTitle}>
+                                        Aucun résultat
+                                    </Text>
 
-                            </Pressable>
+                                    <Text style={styles.emptyText}>
+                                        Essayez une autre recherche
+                                        ou retirez les filtres.
+                                    </Text>
 
-                        </View>
-
+                                    <Pressable
+                                        style={styles.resetButton}
+                                        onPress={resetFilters}
+                                        accessibilityRole="button"
+                                    >
+                                        <Text style={styles.resetButtonText}>
+                                            Réinitialiser les filtres
+                                        </Text>
+                                    </Pressable>
+                                </View>
+                            )}
+                        </>
                     )}
-
                 </View>
-
             </ScrollView>
-
         </SafeAreaView>
     );
 }
 
 const createStyles = (colors) =>
     StyleSheet.create({
-
         container: {
             flex: 1,
             backgroundColor: colors.background,
         },
-
         content: {
             padding: 20,
             paddingBottom: 30,
         },
-
         title: {
             color: colors.text,
             fontSize: 28,
             fontWeight: 'bold',
         },
-
         subtitle: {
             color: colors.textSecondary,
             fontSize: 14,
             marginTop: 8,
             marginBottom: 20,
         },
-
         searchContainer: {
             flexDirection: 'row',
             alignItems: 'center',
@@ -366,18 +360,15 @@ const createStyles = (colors) =>
             borderWidth: 1,
             borderColor: colors.border,
         },
-
         searchInput: {
             flex: 1,
             color: colors.text,
             fontSize: 16,
             paddingVertical: 12,
         },
-
         clearButton: {
             padding: 5,
         },
-
         activeFilter: {
             flexDirection: 'row',
             alignItems: 'center',
@@ -391,29 +382,24 @@ const createStyles = (colors) =>
             marginTop: 15,
             gap: 10,
         },
-
         activeFilterText: {
             color: colors.primary,
             fontWeight: '600',
         },
-
         section: {
             marginTop: 25,
         },
-
         categoriesContainer: {
             flexDirection: 'row',
             flexWrap: 'wrap',
             justifyContent: 'space-between',
             rowGap: 12,
         },
-
         resultCount: {
             color: colors.textSecondary,
             fontSize: 13,
             marginBottom: 12,
         },
-
         emptyContainer: {
             alignItems: 'center',
             justifyContent: 'center',
@@ -421,20 +407,17 @@ const createStyles = (colors) =>
             paddingHorizontal: 20,
             gap: 15,
         },
-
         emptyTitle: {
             color: colors.text,
             fontSize: 22,
             fontWeight: 'bold',
         },
-
         emptyText: {
             color: colors.textSecondary,
             fontSize: 15,
             textAlign: 'center',
             lineHeight: 22,
         },
-
         resetButton: {
             borderWidth: 1,
             borderColor: colors.primary,
@@ -443,11 +426,9 @@ const createStyles = (colors) =>
             paddingVertical: 12,
             marginTop: 5,
         },
-
         resetButtonText: {
             color: colors.primary,
             fontSize: 15,
             fontWeight: '600',
         },
-
     });
