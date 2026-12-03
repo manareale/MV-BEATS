@@ -1,4 +1,9 @@
 import { Module } from '@nestjs/common';
 
-@Module({})
+@Module({
+    imports:[],
+    providers:[],
+    exports:[],
+    controllers:[]
+})
 export class PlaylistModule {}

@@ -1,6 +1,6 @@
 import { Module } from '@nestjs/common';
-import { FavoriteService } from './favorite.service';
-import { FavoriteController } from './favorite.controller';
+import { FavoriteService } from '../favorite/favorite.service.js';
+import { FavoriteController } from '../favorite.controller.js';
 
 @Module({
   providers: [FavoriteService],
