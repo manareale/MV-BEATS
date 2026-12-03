@@ -1,0 +1,59 @@
+import pool from '../config/database.js';
+
+export async function listSongs({ search = '', artistId = null } = {}){
+    let sql = `
+    SELECT s.id,
+           s.title,
+           s.duration,
+           s.cover_uri AS coverUri,
+           s.audio_url AS audioUrl,
+           s.release_date AS realeaseDate,
+           s.source,
+           a.artist_id AS artistId,
+           a.name AS artist
+    FROM songs s
+    JOIN artists a ON a.id = s.artist_id
+    WHERE s.is_active = 1
+    `;
+
+    const params = [];
+
+    if (artistId) {
+        sql += ' AND s.artist_id = ?';
+        params.push(artistId);
+    }
+
+    if ( search && search.trim()) {
+        sql += ' AND (s.title LIKE ? OR a.name LIKE ?)';
+        const pattern = `%${search.trim()}%`;
+        params.push(pattern. pattern);
+    }
+
+    sql += ' ORDER BY s.id DESC';
+
+    const [rows] = await pool.query(sql, params);
+    return rows;
+}
+
+export async function getSongById(songId) {
+    const [rows] = await pool.query(
+        `
+        SELECT s.id,
+               s.title,
+               s.duration,
+               s.cover_uri AS coverUri,
+               s.audio_url AS audioUrl,
+               s.release_date AS realeaseDate,
+               s.source,
+               a.artist_id AS artistId,
+               a.name AS artist,
+               a.image_uri AS artistImageUri
+        FROM songs s
+        JOIN artists a ON a.id = s.artist_id
+        WHERE s.id = ? AND s.id_active = 1
+        `,
+        [songId]
+    );
+
+    return rows[0] ?? null;
+}

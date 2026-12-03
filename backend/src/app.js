@@ -5,6 +5,7 @@ import usersRoutes from './routes/users.routes.js';
 import { errorHandler } from './middleware/error.js';
 import playlistsRoutes from './routes/playlists.routes.js';
 import syncRoutes from './routes/sync.routes.js';
+import songsRoutes from './routes/songs.routes.js';
 
 
 const app = express();
@@ -20,7 +21,7 @@ app.use('/profiles', profilesRoutes);
 app.use('/favorites', favoritesRoutes);
 app.use('/playlists', playlistsRoutes);
 app.use('/sync', syncRoutes);
-// Ellyn ajoute : app.use('/songs', songsRoutes);
+app.use('/songs', songsRoutes);
 // Favoris, playlists, profils : à ajouter ici
 
 app.use(errorHandler);
