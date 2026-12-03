@@ -4,7 +4,8 @@
   "description": "",
   "main": "src/app.js",
   "scripts": {
-    "dev": "npx nodemon src/app.js"
+    "dev": "npx nodemon src/app.js",
+    "import:jamendo": "node scripts/import-jamendo.js"
   },
   "keywords": [],
   "author": "",
