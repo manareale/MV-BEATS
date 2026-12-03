@@ -1,4 +1,4 @@
-import * as songsService from '../services/songs.service';
+import * as songsService from '../services/songs.service.js';
 
 export async function getSongs(req, res, next) {
     try {

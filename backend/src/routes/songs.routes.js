@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { getSong, getSongs } from '../controllers/songs.controller';
+import { getSong, getSongs } from '../controllers/songs.controller.js';
 
 const router = Router();
 
