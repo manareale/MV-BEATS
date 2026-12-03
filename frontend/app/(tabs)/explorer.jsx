@@ -1,4 +1,3 @@
-
 import { useEffect, useState } from 'react';
 
 import {
@@ -8,6 +7,7 @@ import {
     Pressable,
     ScrollView,
     StyleSheet,
+    ActivityIndicator,
 } from 'react-native';
 
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -23,7 +23,6 @@ import CategoryChip from '../../components/CategoryChip';
 import SectionHeader from '../../components/SectionHeader';
 
 import {
-    songs,
     artists,
     categories,
 } from '../../data/mockData';
@@ -53,7 +52,7 @@ export default function ExplorerScreen() {
                 setLoading(true);
                 setError(null);
                 const data = await fetchSongs();
-                if (isMounted) setSongs(data);
+                if (isMounted) setSongs(Array.isArray(data) ? data : []);
             } catch (err) {
                 if (isMounted) setError(err.message || 'Impossible de charger les chansons.');
             } finally {
@@ -66,8 +65,8 @@ export default function ExplorerScreen() {
             isMounted = false;
         };
     }, []);
-    
-const normalizedQuery = searchQuery.trim().toLowerCase();
+
+    const normalizedQuery = searchQuery.trim().toLowerCase();
 
     // Filtrer les chansons
     const filteredSongs = songs.filter((song) => {
