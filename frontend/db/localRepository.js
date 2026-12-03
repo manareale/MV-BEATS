@@ -505,3 +505,65 @@ export async function listerChansonsPlaylist(
     [String(playlistId), String(profileId)]
   );
 }
+
+ // ======================================
+ // MODIFIER UNE PLAYLIST SQLITE
+ // ======================================
+
+export async function modifierPlaylist(
+  profileId,
+  localId,
+  nouveauNom,
+  description = ''
+) {
+  const db = await initialiserDatabase();
+
+  if (profileId == null || localId == null) {
+    throw new Error('Profil ou playlist invalide.');
+  }
+
+  const nom = nouveauNom.trim();
+  const nouvelleDescription = description.trim();
+
+  if (!nom) {
+    throw new Error('Le nom est obligatoire.');
+  }
+
+  const date = new Date().toISOString();
+
+  await db.withExclusiveTransactionAsync(async (tx) => {
+    const resultat = await tx.runAsync(
+      `UPDATE local_playlists
+       SET name = ?,
+           description = ?,
+           sync_status = 'PENDING',
+           updated_at = ?
+       WHERE local_id = ?
+         AND profile_id = ?
+         AND is_deleted = 0`,
+      [
+        nom,
+        nouvelleDescription,
+        date,
+        String(localId),
+        String(profileId),
+      ]
+    );
+
+    if (resultat.changes === 0) {
+      throw new Error('Playlist introuvable.');
+    }
+
+    await ajouterOperation(
+      tx,
+      profileId,
+      'playlist',
+      localId,
+      'UPDATE',
+      {
+        name: nom,
+        description: nouvelleDescription,
+      }
+    );
+  });
+}
