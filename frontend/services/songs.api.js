@@ -14,3 +14,4 @@ export async function fetchSongs({ search = '', artistId = null } = {}) {
     }
     return res.json();
 }
+//trying things
