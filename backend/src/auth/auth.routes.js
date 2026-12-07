@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { requireAuth } from '../middleware/auth.js';
-import { signUp, login, logout } from '../controllers/auth.controller.js';
+import { signUp, login, logout } from './auth.controller.js';
 
 const router = Router();
 router.post('/sign-up', signUp);

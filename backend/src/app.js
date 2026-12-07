@@ -1,7 +1,7 @@
 import express from 'express';
 import cors from 'cors';
-import authRoutes from './routes/auth.routes.js';
-import usersRoutes from './routes/users.routes.js';
+import authRoutes from './auth/auth.routes.js';
+import usersRoutes from './users/users.routes.js';
 import { errorHandler } from './middleware/error.js';
 
 const app = express();
@@ -10,7 +10,7 @@ app.use(express.json());
 
 app.use('/auth', authRoutes);
 app.use('/users', usersRoutes);
-// Ellyn ajoute : app.use('/songs', songsRoutes);
+app.use('/songs', songsRoutes);
 // Favoris, playlists, profils : à ajouter ici
 
 app.use(errorHandler);
