@@ -88,10 +88,14 @@ export async function createArtist(req, res, next) {
             name,
             website,
             joindate,
+            imageUri,
+            image_uri,
             image,
             shorturl,
             shareurl,
         } = req.body ?? {};
+
+        const rawImage = imageUri ?? image_uri ?? image;
 
         if (typeof name !== 'string' || name.trim().length === 0) {
             return res.status(400).json({ erreur: 'Le nom est requis.' });
@@ -107,7 +111,7 @@ export async function createArtist(req, res, next) {
             name: name.trim(),
             website: typeof website === 'string' && website.trim() ? website.trim() : null,
             joindate: typeof joindate === 'string' && joindate.trim() ? joindate.trim() : null,
-            image: typeof image === 'string' && image.trim() ? image.trim() : null,
+            imageUri: typeof rawImage === 'string' && rawImage.trim() ? rawImage.trim() : null,
             shorturl: typeof shorturl === 'string' && shorturl.trim() ? shorturl.trim() : null,
             shareurl: typeof shareurl === 'string' && shareurl.trim() ? shareurl.trim() : null,
         });
@@ -138,10 +142,14 @@ export async function updateArtist(req, res, next) {
             name,
             website,
             joindate,
+            imageUri,
+            image_uri,
             image,
             shorturl,
             shareurl,
         } = req.body ?? {};
+
+        const rawImage = imageUri ?? image_uri ?? image;
 
         if (name !== undefined && (typeof name !== 'string' || name.trim().length === 0)) {
             return res.status(400).json({ erreur: 'Le nom est invalide.' });
@@ -177,11 +185,11 @@ export async function updateArtist(req, res, next) {
                     : typeof joindate === 'string' && joindate.trim()
                       ? joindate.trim()
                       : null,
-            image:
-                image === undefined
+            imageUri:
+                rawImage === undefined
                     ? undefined
-                    : typeof image === 'string' && image.trim()
-                      ? image.trim()
+                    : typeof rawImage === 'string' && rawImage.trim()
+                      ? rawImage.trim()
                       : null,
             shorturl:
                 shorturl === undefined
