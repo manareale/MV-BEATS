@@ -1,19 +1,65 @@
 import {
   createContext,
   useContext,
+  useEffect,
   useState,
 } from 'react';
+import { Platform } from 'react-native';
+import { setApiAuthContext, clearApiAuthContext } from '../services/songs.api';
 
 const API_BASE_URL =
   process.env.EXPO_PUBLIC_API_URL ?? 'http://localhost:3000';
 
+const STORAGE_KEY = 'mv_beats_auth_session';
+
 const AuthContext = createContext(null);
 
+function readSavedSession() {
+  if (Platform.OS !== 'web' || typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeSavedSession(session) {
+  if (Platform.OS !== 'web' || typeof window === 'undefined') return;
+  try {
+    if (session) {
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(session));
+    } else {
+      window.localStorage.removeItem(STORAGE_KEY);
+    }
+  } catch {
+    // ignore
+  }
+}
+
 export function AuthProvider({ children }) {
-  const [user, setUser] = useState(null);
-  const [token, setToken] = useState(null);
-  const [profile, setProfile] = useState(null);
-  const [profiles, setProfiles] = useState([]);
+  const saved = readSavedSession();
+
+  const [user, setUser] = useState(saved?.user ?? null);
+  const [token, setToken] = useState(saved?.token ?? null);
+  const [profile, setProfile] = useState(saved?.profile ?? null);
+  const [profiles, setProfiles] = useState(saved?.profiles ?? []);
+
+  if (token) {
+    setApiAuthContext({ token, profileId: profile?.id ?? null });
+  } else {
+    clearApiAuthContext();
+  }
+
+  useEffect(() => {
+    if (token) {
+      setApiAuthContext({ token, profileId: profile?.id ?? null });
+      writeSavedSession({ user, token, profile, profiles });
+    } else {
+      clearApiAuthContext();
+      writeSavedSession(null);
+    }
+  }, [user, token, profile, profiles]);
 
   const loadUserProfiles = async (authToken, loggedUser) => {
     const profRes = await fetch(`${API_BASE_URL}/profiles`, {
@@ -74,6 +120,9 @@ export function AuthProvider({ children }) {
         };
       }
 
+      if (data.token) {
+        setApiAuthContext({ token: data.token, profileId: null });
+      }
       setToken(data.token ?? null);
       setUser(data.user ?? null);
       setProfile(null);
@@ -114,6 +163,9 @@ export function AuthProvider({ children }) {
         };
       }
 
+      if (data.token) {
+        setApiAuthContext({ token: data.token, profileId: null });
+      }
       setToken(data.token ?? null);
       setUser(data.user ?? null);
       setProfile(null);
@@ -170,6 +222,8 @@ export function AuthProvider({ children }) {
   };
 
   const logout = () => {
+    clearApiAuthContext();
+    writeSavedSession(null);
     setUser(null);
     setToken(null);
     setProfile(null);
