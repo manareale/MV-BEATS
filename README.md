@@ -1,5 +1,4 @@
-MV-Beats
-Une application web hors-ligne qui permet d'écouter de la musique en tout temps!
+
 docker run --name mv-beats -e MYSQL_ROOT_PASSWORD=root -e MYSQL_DATABASE=mv_beats -p 3306:3306 -d mysql:8.4
 
 
