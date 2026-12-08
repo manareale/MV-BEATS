@@ -1,4 +1,3 @@
-
 import { useState } from 'react';
 
 import {
@@ -10,6 +9,7 @@ import {
   ScrollView,
   KeyboardAvoidingView,
   Platform,
+  ActivityIndicator,
 } from 'react-native';
 
 import {
@@ -24,34 +24,45 @@ import { useAuth } from '../contexts/AuthContext';
 export default function Connexion() {
 
   const { colors } = useTheme();
-  const { login } = useAuth();
+  const { login, signUp } = useAuth();
 
   const styles = createStyles(colors);
 
+  const [isRegisterMode, setIsRegisterMode] = useState(false);
+  const [displayName, setDisplayName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
 
-  const handleLogin = () => {
-
+  const handleSubmit = async () => {
     setError('');
 
-    // Vérification des champs
+    if (isRegisterMode && !displayName.trim()) {
+      setError('Veuillez entrer un nom d’affichage.');
+      return;
+    }
+
     if (!email.trim() || !password) {
       setError('Veuillez remplir tous les champs.');
       return;
     }
 
-    // Connexion factice
-    const result = login(email, password);
+    if (isRegisterMode && password.length < 6) {
+      setError('Le mot de passe doit contenir au moins 6 caractères.');
+      return;
+    }
+
+    setSubmitting(true);
+    const result = isRegisterMode
+      ? await signUp(email, password, displayName)
+      : await login(email, password);
+    setSubmitting(false);
 
     if (!result.success) {
       setError(result.message);
     }
-
-    // Stack.Protected gère automatiquement
-    // le changement d'écran après la connexion.
   };
 
   return (
@@ -89,8 +100,37 @@ export default function Connexion() {
           </View>
 
           <Text style={styles.title}>
-            Connexion
+            {isRegisterMode ? 'Créer un compte' : 'Connexion'}
           </Text>
+
+          {/* Nom d'affichage (inscription) */}
+          {isRegisterMode && (
+            <>
+              <Text style={styles.label}>
+                Nom d’affichage
+              </Text>
+
+              <View style={styles.inputContainer}>
+
+                <Ionicons
+                  name="person-outline"
+                  size={22}
+                  color={colors.textSecondary}
+                />
+
+                <TextInput
+                  style={styles.input}
+                  placeholder="Ton nom"
+                  placeholderTextColor={colors.textSecondary}
+                  value={displayName}
+                  onChangeText={setDisplayName}
+                  autoCorrect={false}
+                  accessibilityLabel="Nom d’affichage"
+                />
+
+              </View>
+            </>
+          )}
 
           {/* Courriel */}
           <Text style={styles.label}>
@@ -134,7 +174,7 @@ export default function Connexion() {
 
             <TextInput
               style={styles.input}
-              placeholder="Mot de passe"
+              placeholder="Mot de passe (min. 6 caractères)"
               placeholderTextColor={colors.textSecondary}
               value={password}
               onChangeText={setPassword}
@@ -184,50 +224,44 @@ export default function Connexion() {
             </View>
           )}
 
-          {/* Bouton connexion */}
+          {/* Bouton soumettre */}
           <Pressable
             style={styles.button}
-            onPress={handleLogin}
+            onPress={handleSubmit}
+            disabled={submitting}
             accessibilityRole="button"
           >
-
-            <Text style={styles.buttonText}>
-              Se connecter
-            </Text>
-
+            {submitting ? (
+              <ActivityIndicator
+                size="small"
+                color={
+                  colors.background === '#F5F5F5'
+                    ? '#FFFFFF'
+                    : '#121212'
+                }
+              />
+            ) : (
+              <Text style={styles.buttonText}>
+                {isRegisterMode ? 'S’inscrire' : 'Se connecter'}
+              </Text>
+            )}
           </Pressable>
 
-          {/* Informations de démonstration */}
-          <View style={styles.demoContainer}>
-
-            <Text style={styles.demoTitle}>
-              Mode démonstration
+          {/* Bascule Connexion / Inscription */}
+          <Pressable
+            style={styles.switchButton}
+            onPress={() => {
+              setIsRegisterMode((prev) => !prev);
+              setError('');
+            }}
+            accessibilityRole="button"
+          >
+            <Text style={styles.switchText}>
+              {isRegisterMode
+                ? 'Déjà un compte ? Se connecter'
+                : 'Pas de compte ? Créer un compte'}
             </Text>
-
-            <Text style={styles.demoText}>
-              Courriel : demo@mvbeats.ca
-            </Text>
-
-            <Text style={styles.demoText}>
-              Mot de passe : demo123
-            </Text>
-
-            <Pressable
-              onPress={() => {
-                setEmail('demo@mvbeats.ca');
-                setPassword('demo123');
-                setError('');
-              }}
-              accessibilityRole="button"
-            >
-
-              <Text style={styles.demoLink}>
-                Remplir automatiquement
-              </Text>
-
-            </Pressable>
-
-          </View>
+          </Pressable>
 
         </ScrollView>
 
@@ -253,7 +287,7 @@ const createStyles = (colors) =>
 
     logoContainer: {
       alignItems: 'center',
-      marginBottom: 45,
+      marginBottom: 40,
     },
 
     logo: {
@@ -319,8 +353,10 @@ const createStyles = (colors) =>
       backgroundColor: colors.primary,
       borderRadius: 30,
       alignItems: 'center',
+      justifyContent: 'center',
       padding: 17,
       marginTop: 10,
+      minHeight: 54,
     },
 
     buttonText: {
@@ -331,29 +367,16 @@ const createStyles = (colors) =>
       fontWeight: 'bold',
     },
 
-    demoContainer: {
-      backgroundColor: colors.surface,
-      borderRadius: 12,
-      padding: 18,
-      marginTop: 30,
+    switchButton: {
+      alignItems: 'center',
+      marginTop: 22,
+      padding: 8,
     },
 
-    demoTitle: {
+    switchText: {
       color: colors.primary,
-      fontWeight: 'bold',
-      marginBottom: 10,
-    },
-
-    demoText: {
-      color: colors.textSecondary,
-      fontSize: 13,
-      marginBottom: 5,
-    },
-
-    demoLink: {
-      color: colors.primary,
+      fontSize: 14,
       fontWeight: '600',
-      marginTop: 12,
     },
 
   });

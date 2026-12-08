@@ -1,5 +1,4 @@
-
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
 import {
     View,
@@ -8,6 +7,7 @@ import {
     Pressable,
     ScrollView,
     StyleSheet,
+    ActivityIndicator,
 } from 'react-native';
 
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -26,11 +26,9 @@ import { usePlayer } from '../../contexts/PlayerContext';
 import FavoriteButton from '../../components/FavoriteButton';
 import SelectPlaylistModal from '../../components/SelectPlaylistModal';
 
-// Données temporaires
-import {
-    songs,
-    categories,
-} from '../../data/mockData';
+// Données temporaires & API
+import { categories } from '../../data/mockData';
+import { fetchSongById } from '../../services/songs.api';
 
 export default function SongDetailScreen() {
 
@@ -48,18 +46,54 @@ export default function SongDetailScreen() {
 
     const styles = createStyles(colors);
 
+    const [song, setSong] = useState(null);
+    const [loading, setLoading] = useState(true);
+    const [error, setError] = useState(null);
+
     // État de la fenêtre de sélection
     const [
         selectPlaylistVisible,
         setSelectPlaylistVisible,
     ] = useState(false);
 
-    // Récupérer la chanson
-    const song = songs.find(
-        (item) => String(item.id) === String(id)
-    );
+    useEffect(() => {
+        let isMounted = true;
 
-    // Récupérer sa catégorie
+        async function loadSong() {
+            if (!id) {
+                if (isMounted) {
+                    setSong(null);
+                    setLoading(false);
+                }
+                return;
+            }
+
+            try {
+                setLoading(true);
+                setError(null);
+                const data = await fetchSongById(id);
+                if (isMounted) {
+                    setSong(data);
+                }
+            } catch (err) {
+                if (isMounted) {
+                    setError(err.message || 'Erreur lors du chargement de la chanson.');
+                    setSong(null);
+                }
+            } finally {
+                if (isMounted) {
+                    setLoading(false);
+                }
+            }
+        }
+
+        loadSong();
+        return () => {
+            isMounted = false;
+        };
+    }, [id]);
+
+    // Récupérer sa catégorie (si présente)
     const category = categories.find(
         (item) => item.id === song?.categoryId
     );
@@ -120,17 +154,46 @@ export default function SongDetailScreen() {
     // Formater la durée
     const formatDuration = (seconds) => {
 
-        const minutes = Math.floor(seconds / 60);
+        const safeSeconds =
+            Number.isFinite(Number(seconds)) && Number(seconds) > 0
+                ? Math.floor(Number(seconds))
+                : 0;
+
+        const minutes = Math.floor(safeSeconds / 60);
 
         const remainingSeconds = String(
-            Math.floor(seconds % 60)
+            safeSeconds % 60
         ).padStart(2, '0');
 
         return `${minutes}:${remainingSeconds}`;
 
     };
 
-    // Chanson introuvable
+    // Chargement
+    if (loading) {
+
+        return (
+            <SafeAreaView style={styles.container}>
+
+                <View style={styles.notFoundContainer}>
+
+                    <ActivityIndicator
+                        size="large"
+                        color={colors.primary}
+                    />
+
+                    <Text style={styles.emptyText}>
+                        Chargement de la chanson...
+                    </Text>
+
+                </View>
+
+            </SafeAreaView>
+        );
+
+    }
+
+    // Chanson introuvable ou erreur
     if (!song) {
 
         return (
@@ -149,8 +212,8 @@ export default function SongDetailScreen() {
                     </Text>
 
                     <Text style={styles.emptyText}>
-                        Cette chanson n'existe pas
-                        ou n'est plus disponible.
+                        {error ||
+                            "Cette chanson n'existe pas ou n'est plus disponible."}
                     </Text>
 
                     <Pressable
@@ -172,12 +235,14 @@ export default function SongDetailScreen() {
 
     }
 
+    const coverUri = song.coverUri || song.image || null;
+
     // Informations détaillées
     const informations = [
         {
             id: 'artist',
             label: 'Artiste',
-            value: song.artist,
+            value: song.artist || 'Artiste inconnu',
             icon: 'person-outline',
         },
         {
@@ -249,10 +314,10 @@ export default function SongDetailScreen() {
             >
 
                 {/* Pochette */}
-                {song.image ? (
+                {coverUri ? (
 
                     <Image
-                        source={{ uri: song.image }}
+                        source={{ uri: coverUri }}
                         style={styles.cover}
                         accessibilityLabel={
                             `Pochette de ${song.title}`

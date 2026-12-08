@@ -1,335 +1,292 @@
-
 import {
   createContext,
   useContext,
   useEffect,
-  useRef,
   useState,
 } from 'react';
 
 import {
-  songs,
+  songs as mockSongs,
   playlists as mockPlaylists,
 } from '../data/mockData';
 
 import { useAuth } from './AuthContext';
-
 import {
-  creerPlaylist as creerPlaylistLocale,
-  listerPlaylists,
-  listerChansonsPlaylist,
-  modifierPlaylist as modifierPlaylistLocale,
-  supprimerPlaylist as supprimerPlaylistLocale,
-  enregistrerChanson,
-  ajouterFavori,
-  retirerFavori,
-  listerFavoris,
-  ajouterChansonPlaylist,
-  retirerChansonPlaylist,
-} from '../db/localRepository';
+  fetchFavorites,
+  addFavoriteApi,
+  removeFavoriteApi,
+} from '../services/favorites.api';
+
+const safeSongs = Array.isArray(mockSongs) ? mockSongs : [];
+const safePlaylists = Array.isArray(mockPlaylists) ? mockPlaylists : [];
 
 const LibraryContext = createContext(null);
 
-// Donnees initiales du prototype.
-// Les favoris reels sont charges depuis SQLite.
-const createInitialLibrary = () => ({
-  favoriteIds: [],
-  playlists: mockPlaylists
-    .filter((playlist) => playlist.id !== 1)
-    .map((playlist) => ({
-      ...playlist,
-      songIds: [...playlist.songIds],
-    })),
-});
+const extractCover = (...sources) => {
+  for (const src of sources) {
+    if (!src) continue;
+    const candidate =
+      src.coverUri ??
+      src.cover_uri ??
+      src.cover ??
+      src.coverUrl ??
+      src.cover_url ??
+      src.image ??
+      src.imageUri ??
+      src.image_uri ??
+      src.artwork ??
+      src.artworkUrl ??
+      src.artwork_url ??
+      null;
 
-// Identifier les chansons de demonstration dans SQLite.
-const getDemoId = (songId) => `demo-${songId}`;
+    if (typeof candidate === 'number') {
+      return candidate;
+    }
+    if (typeof candidate === 'string' && candidate.trim().length > 0) {
+      return candidate.trim();
+    }
+  }
+  return null;
+};
 
-const getDemoSong = (songId) =>
-  songs.find((song) => String(song.id) === String(songId));
+const createInitialLibrary = () => {
+  const initialFavSongs = safeSongs.filter((song) => song && song.isFavorite);
 
-// Enregistrer une chanson fictive localement.
-// Elle ne doit pas etre synchronisee vers MySQL.
-const sauvegarderChansonDemo = async (song) => {
-  await enregistrerChanson({
-    id: getDemoId(song.id),
-    external_id: String(song.id),
-    source: 'DEMO',
-    title: song.title,
-    artist_name: song.artist,
-    cover_uri: song.image ?? null,
-    audio_url: null,
-    duration: song.duration ?? null,
-  });
+  return {
+    favoriteIds: initialFavSongs.map((song) => song.id),
+    favoriteItems: initialFavSongs,
+    knownSongsById: {},
+    playlists: safePlaylists
+      .filter((playlist) => playlist && playlist.id !== 1)
+      .map((playlist) => ({
+        ...playlist,
+        songIds: Array.isArray(playlist.songIds)
+          ? [...playlist.songIds]
+          : [],
+      })),
+  };
 };
 
 export function LibraryProvider({ children }) {
-  const { profile } = useAuth();
-  const profileId = profile?.id;
+  const { profile, token } = useAuth();
+
+  const profileId = profile?.id ?? null;
 
   const [libraries, setLibraries] = useState({});
 
-  // Empecher les operations simultanees.
-  const favorisEnCours = useRef(new Set());
-  const chansonsEnCours = useRef(new Set());
-
   const library =
-    libraries[profileId] ?? createInitialLibrary();
+    profileId != null
+      ? (libraries[profileId] ?? createInitialLibrary())
+      : createInitialLibrary();
 
-  const { favoriteIds, playlists } = library;
+  const { favoriteIds, favoriteItems, knownSongsById = {}, playlists } = library;
 
-  // Mettre a jour le profil actif.
+  const normalizeFavoriteSong = (row, currentItems = [], currentKnown = {}) => {
+    const songId = row?.songId ?? row?.song_id ?? row?.id;
+    if (songId == null) return null;
+
+    const key = String(songId);
+    const existingItem = currentItems.find(
+      (item) => item && String(item.id) === key
+    );
+    const knownMatch = currentKnown[key];
+    const mockMatch = safeSongs.find(
+      (s) => s && String(s.id) === key
+    );
+    const apiSong =
+      (row?.song && typeof row.song === 'object' ? row.song : null) ||
+      (row?.track && typeof row.track === 'object' ? row.track : null) ||
+      {};
+
+    const cover = extractCover(
+      apiSong,
+      row,
+      existingItem,
+      knownMatch,
+      mockMatch
+    );
+
+    return {
+      ...(mockMatch ?? {}),
+      ...(knownMatch ?? {}),
+      ...(existingItem ?? {}),
+      ...(apiSong ?? {}),
+      id: songId,
+      title:
+        apiSong.title ??
+        row?.title ??
+        existingItem?.title ??
+        knownMatch?.title ??
+        mockMatch?.title ??
+        'Titre inconnu',
+      artist:
+        apiSong.artist ??
+        apiSong.artistName ??
+        apiSong.artist_name ??
+        row?.artist ??
+        row?.artistName ??
+        row?.artist_name ??
+        existingItem?.artist ??
+        knownMatch?.artist ??
+        mockMatch?.artist ??
+        'Artiste inconnu',
+      cover,
+      coverUri: cover,
+      image: cover,
+    };
+  };
+
   const updateLibrary = (updater) => {
-    if (profileId == null) return;
+    const targetKey = profileId ?? 'default';
 
     setLibraries((previous) => {
-      const current =
-        previous[profileId] ?? createInitialLibrary();
+      const currentLibrary =
+        previous[targetKey] ?? createInitialLibrary();
 
       return {
         ...previous,
-        [profileId]: updater(current),
+        [targetKey]: updater(currentLibrary),
       };
     });
   };
 
-  // =====================================
-  // CHARGEMENT DES FAVORIS SQLITE
-  // =====================================
-
+  // Synchronisation initiale avec l'API si un token et un profil sont disponibles
   useEffect(() => {
-    if (profileId == null) return;
+    let isMounted = true;
 
-    let actif = true;
-    const idProfil = String(profileId);
+    async function syncFromApi() {
+      if (!token || profileId == null) return;
 
-    const chargerFavoris = async () => {
       try {
-        const favoris = await listerFavoris(idProfil);
+        const rows = await fetchFavorites({ token, profileId });
+        if (!isMounted || !Array.isArray(rows)) return;
 
-        if (!actif) return;
+        const activeRows = rows.filter(
+          (row) => !(row?.isDeleted ?? row?.is_deleted)
+        );
+        const ids = activeRows
+          .map((row) => row?.songId ?? row?.song_id ?? row?.id)
+          .filter((id) => id != null);
 
-        const ids = favoris
-          .filter((song) =>
-            String(song.id).startsWith('demo-')
-          )
-          .map((song) =>
-            Number(String(song.id).slice(5))
-          )
-          .filter(Number.isFinite);
+        updateLibrary((current) => {
+          const mergedItems = activeRows
+            .map((row) =>
+              normalizeFavoriteSong(
+                row,
+                current.favoriteItems,
+                current.knownSongsById
+              )
+            )
+            .filter(Boolean);
 
-        setLibraries((previous) => {
-          const current =
-            previous[idProfil] ?? createInitialLibrary();
+          const nextKnown = { ...(current.knownSongsById ?? {}) };
+          for (const item of mergedItems) {
+            if (item?.id != null) {
+              nextKnown[String(item.id)] = item;
+            }
+          }
 
           return {
-            ...previous,
-            [idProfil]: {
-              ...current,
-              favoriteIds: ids,
-            },
-          };
-        });
-
-        console.log(
-          'Favoris SQLite charges :',
-          ids.length
-        );
-      } catch (error) {
-        console.error(
-          'Erreur chargement favoris SQLite :',
-          error
-        );
-      }
-    };
-
-    chargerFavoris();
-
-    return () => {
-      actif = false;
-    };
-  }, [profileId]);
-
-  // =====================================
-  // CHARGEMENT DES PLAYLISTS SQLITE
-  // =====================================
-
-  useEffect(() => {
-    if (profileId == null) return;
-
-    let actif = true;
-    const idProfil = String(profileId);
-
-    const chargerPlaylists = async () => {
-      try {
-        const playlistsLocales =
-          await listerPlaylists(idProfil);
-
-        const playlistsAvecChansons = await Promise.all(
-          playlistsLocales.map(async (playlist) => {
-            const chansons =
-              await listerChansonsPlaylist(
-                idProfil,
-                playlist.local_id
-              );
-
-            return {
-              id: playlist.local_id,
-              name: playlist.name,
-              description: playlist.description ?? '',
-              image: null,
-              color: '#6339B8',
-
-              // Convertir demo-2 en 2 pour
-              // l'interface du prototype.
-              songIds: chansons.map((song) => {
-                const id = String(song.id);
-
-                if (id.startsWith('demo-')) {
-                  return Number(id.slice(5));
-                }
-
-                return id;
-              }),
-
-              createdAt: playlist.updated_at,
-              updatedAt: playlist.updated_at,
-            };
-          })
-        );
-
-        if (!actif) return;
-
-        setLibraries((previous) => {
-          const current =
-            previous[idProfil] ?? createInitialLibrary();
-
-          // Les playlists fictives restent visibles.
-          const playlistsPrototype =
-            current.playlists.filter(
-              (playlist) =>
-                !String(playlist.id).startsWith('local-')
-            );
-
-          return {
-            ...previous,
-            [idProfil]: {
-              ...current,
-              playlists: [
-                ...playlistsAvecChansons,
-                ...playlistsPrototype,
-              ],
-            },
-          };
-        });
-
-        console.log(
-          'Playlists SQLite chargees :',
-          playlistsAvecChansons.length
-        );
-      } catch (error) {
-        console.error(
-          'Erreur chargement playlists SQLite :',
-          error
-        );
-      }
-    };
-
-    chargerPlaylists();
-
-    return () => {
-      actif = false;
-    };
-  }, [profileId]);
-
-  // =====================================
-  // FAVORIS
-  // =====================================
-
-  const isFavorite = (songId) =>
-    favoriteIds.some(
-      (id) => String(id) === String(songId)
-    );
-
-  const toggleFavorite = async (songId) => {
-    if (profileId == null) return;
-
-    const chanson = getDemoSong(songId);
-    if (!chanson) return;
-
-    const idProfil = String(profileId);
-    const idSQLite = getDemoId(chanson.id);
-    const cle = `${idProfil}:${idSQLite}`;
-
-    if (favorisEnCours.current.has(cle)) return;
-
-    favorisEnCours.current.add(cle);
-
-    try {
-      const dejaFavori = isFavorite(songId);
-
-      if (dejaFavori) {
-        await retirerFavori(idProfil, idSQLite);
-      } else {
-        await sauvegarderChansonDemo(chanson);
-        await ajouterFavori(idProfil, idSQLite);
-      }
-
-      setLibraries((previous) => {
-        const current =
-          previous[idProfil] ?? createInitialLibrary();
-
-        return {
-          ...previous,
-          [idProfil]: {
             ...current,
-            favoriteIds: dejaFavori
-              ? current.favoriteIds.filter(
-                  (id) =>
-                    String(id) !== String(chanson.id)
-                )
-              : [
-                  ...current.favoriteIds.filter(
-                    (id) =>
-                      String(id) !== String(chanson.id)
-                  ),
-                  chanson.id,
-                ],
-          },
-        };
-      });
+            favoriteIds: ids,
+            favoriteItems: mergedItems,
+            knownSongsById: nextKnown,
+          };
+        });
+      } catch {
+        // Garde l'état local en cas d'indisponibilité réseau
+      }
+    }
 
-      console.log(
-        dejaFavori
-          ? 'Favori SQLite retire :'
-          : 'Favori SQLite ajoute :',
-        chanson.title
+    syncFromApi();
+
+    return () => {
+      isMounted = false;
+    };
+  }, [token, profileId]);
+
+  // Vérifier si une chanson est favorite
+  const isFavorite = (songId) => {
+    if (songId == null) return false;
+    return favoriteIds.some((id) => String(id) === String(songId));
+  };
+
+  // Ajouter ou retirer une chanson des favoris
+  const toggleFavorite = async (songOrId) => {
+    const isObject = songOrId && typeof songOrId === 'object';
+    const songId = isObject ? songOrId.id : songOrId;
+
+    if (songId == null) return;
+
+    const alreadyFavorite = isFavorite(songId);
+
+    updateLibrary((current) => {
+      const nextKnown = { ...(current.knownSongsById ?? {}) };
+      if (isObject && songId != null) {
+        const prevKnown = nextKnown[String(songId)] ?? {};
+        const mergedCover = extractCover(songOrId, prevKnown);
+        nextKnown[String(songId)] = {
+          ...prevKnown,
+          ...songOrId,
+          ...(mergedCover != null
+            ? { cover: mergedCover, coverUri: mergedCover, image: mergedCover }
+            : {}),
+        };
+      }
+
+      const exists = current.favoriteIds.some(
+        (id) => String(id) === String(songId)
       );
-    } catch (error) {
-      console.error('Erreur favori SQLite :', error);
-    } finally {
-      favorisEnCours.current.delete(cle);
+
+      if (exists) {
+        return {
+          ...current,
+          knownSongsById: nextKnown,
+          favoriteIds: current.favoriteIds.filter(
+            (id) => String(id) !== String(songId)
+          ),
+          favoriteItems: current.favoriteItems.filter(
+            (item) => String(item?.id) !== String(songId)
+          ),
+        };
+      }
+
+      const normalizedSong = normalizeFavoriteSong(
+        isObject ? songOrId : { id: songId },
+        current.favoriteItems,
+        nextKnown
+      );
+
+      return {
+        ...current,
+        knownSongsById: nextKnown,
+        favoriteIds: [...current.favoriteIds, songId],
+        favoriteItems: normalizedSong
+          ? [...current.favoriteItems, normalizedSong]
+          : current.favoriteItems,
+      };
+    });
+
+    if (token && profileId != null) {
+      try {
+        if (alreadyFavorite) {
+          await removeFavoriteApi({ songId, token, profileId });
+        } else {
+          await addFavoriteApi({ songId, token, profileId });
+        }
+      } catch {
+        // L'état local reste disponible même hors ligne
+      }
     }
   };
 
-  const favoriteSongs = songs.filter((song) =>
-    isFavorite(song.id)
-  );
+  const favoriteSongs = favoriteItems;
 
   // =====================================
   // PLAYLISTS
   // =====================================
 
-  const getPlaylistById = (playlistId) =>
-    playlists.find(
-      (playlist) =>
-        String(playlist.id) === String(playlistId)
-    );
-
-  const createPlaylist = async (
-    name,
-    description = ''
-  ) => {
+  const createPlaylist = (name, description = '') => {
     const cleanName = name.trim();
 
     if (profileId == null) {
@@ -346,102 +303,44 @@ export function LibraryProvider({ children }) {
       };
     }
 
-    try {
-      const localId = await creerPlaylistLocale(
-        profileId,
-        cleanName,
-        description
-      );
+    const newPlaylist = {
+      id: Date.now(),
+      name: cleanName,
+      description: description.trim(),
+      image: null,
+      color: '#6339B8',
+      songIds: [],
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
 
-      const date = new Date().toISOString();
+    updateLibrary((current) => ({
+      ...current,
+      playlists: [newPlaylist, ...current.playlists],
+    }));
 
-      const nouvellePlaylist = {
-        id: localId,
-        name: cleanName,
-        description: description.trim(),
-        image: null,
-        color: '#6339B8',
-        songIds: [],
-        createdAt: date,
-        updatedAt: date,
-      };
-
-      updateLibrary((current) => ({
-        ...current,
-        playlists: [
-          nouvellePlaylist,
-          ...current.playlists,
-        ],
-      }));
-
-      return {
-        success: true,
-        playlist: nouvellePlaylist,
-      };
-    } catch (error) {
-      console.error(
-        'Erreur creation playlist SQLite :',
-        error
-      );
-
-      return {
-        success: false,
-        message: 'Impossible de creer la playlist.',
-      };
-    }
+    return {
+      success: true,
+      playlist: newPlaylist,
+    };
   };
 
-  const deletePlaylist = async (playlistId) => {
-    if (
-      profileId == null ||
-      !getPlaylistById(playlistId)
-    ) {
-      return {
-        success: false,
-        message: 'Playlist introuvable.',
-      };
-    }
-
-    if (!String(playlistId).startsWith('local-')) {
-      return {
-        success: false,
-        message: 'Playlist de demonstration non modifiable.',
-      };
-    }
-
-    try {
-      await supprimerPlaylistLocale(
-        profileId,
-        playlistId
-      );
-
-      updateLibrary((current) => ({
-        ...current,
-        playlists: current.playlists.filter(
-          (playlist) =>
-            String(playlist.id) !== String(playlistId)
-        ),
-      }));
-
-      return { success: true };
-    } catch (error) {
-      console.error(
-        'Erreur suppression playlist SQLite :',
-        error
-      );
-
-      return {
-        success: false,
-        message: 'Impossible de supprimer la playlist.',
-      };
-    }
+  const deletePlaylist = (playlistId) => {
+    updateLibrary((current) => ({
+      ...current,
+      playlists: current.playlists.filter(
+        (playlist) => playlist.id !== playlistId
+      ),
+    }));
   };
 
-  const updatePlaylist = async (
-    playlistId,
-    name,
-    description = ''
-  ) => {
+  const getPlaylistById = (playlistId) => {
+    return playlists.find(
+      (playlist) => String(playlist.id) === String(playlistId)
+    );
+  };
+
+  const updatePlaylist = (playlistId, name, description = '') => {
     const cleanName = name.trim();
     const cleanDescription = description.trim();
 
@@ -462,278 +361,80 @@ export function LibraryProvider({ children }) {
       };
     }
 
-    if (!String(playlistId).startsWith('local-')) {
-      return {
-        success: false,
-        message: 'Playlist de demonstration non modifiable.',
-      };
-    }
+    updateLibrary((current) => ({
+      ...current,
+      playlists: current.playlists.map((playlist) =>
+        String(playlist.id) === String(playlistId)
+          ? {
+              ...playlist,
+              name: cleanName,
+              description: description.trim(),
+              updatedAt: new Date().toISOString(),
+            }
+          : playlist
+      ),
+    }));
 
-    try {
-      await modifierPlaylistLocale(
-        profileId,
-        playlistId,
-        cleanName,
-        cleanDescription
-      );
-
-      updateLibrary((current) => ({
-        ...current,
-        playlists: current.playlists.map((playlist) =>
-          String(playlist.id) === String(playlistId)
-            ? {
-                ...playlist,
-                name: cleanName,
-                description: cleanDescription,
-                updatedAt: new Date().toISOString(),
-              }
-            : playlist
-        ),
-      }));
-
-      return { success: true };
-    } catch (error) {
-      console.error(
-        'Erreur modification playlist SQLite :',
-        error
-      );
-
-      return {
-        success: false,
-        message: 'Impossible de modifier la playlist.',
-      };
-    }
+    return { success: true };
   };
 
   // =====================================
   // CHANSONS DANS LES PLAYLISTS
   // =====================================
 
-  const addSongToPlaylist = async (
-    playlistId,
-    songId
-  ) => {
-    if (profileId == null) {
-      return {
-        success: false,
-        message: 'Aucun profil actif.',
-      };
-    }
+  const addSongToPlaylist = (playlistId, songId) => {
+    updateLibrary((current) => ({
+      ...current,
+      playlists: current.playlists.map((playlist) => {
+        if (String(playlist.id) !== String(playlistId)) {
+          return playlist;
+        }
 
-    if (!String(playlistId).startsWith('local-')) {
-      return {
-        success: false,
-        message: 'Choisis une playlist SQLite.',
-      };
-    }
-
-    const chanson = getDemoSong(songId);
-    const playlist = getPlaylistById(playlistId);
-
-    if (!chanson || !playlist) {
-      return {
-        success: false,
-        message: 'Chanson ou playlist introuvable.',
-      };
-    }
-
-    if (
-      playlist.songIds.some(
-        (id) => String(id) === String(songId)
-      )
-    ) {
-      return { success: true };
-    }
-
-    const idProfil = String(profileId);
-    const idSQLite = getDemoId(chanson.id);
-    const cle = `${idProfil}:${playlistId}:${idSQLite}`;
-
-    if (chansonsEnCours.current.has(cle)) {
-      return {
-        success: false,
-        message: 'Operation deja en cours.',
-      };
-    }
-
-    chansonsEnCours.current.add(cle);
-
-    try {
-      // La chanson doit exister dans local_songs
-      // avant son association avec la playlist.
-      await sauvegarderChansonDemo(chanson);
-
-      await ajouterChansonPlaylist(
-        idProfil,
-        playlistId,
-        idSQLite
-      );
-
-      setLibraries((previous) => {
-        const current =
-          previous[idProfil] ?? createInitialLibrary();
+        if (playlist.songIds.includes(songId)) {
+          return playlist;
+        }
 
         return {
-          ...previous,
-          [idProfil]: {
-            ...current,
-            playlists: current.playlists.map((p) => {
-              if (
-                String(p.id) !== String(playlistId)
-              ) {
-                return p;
-              }
-
-              if (
-                p.songIds.some(
-                  (id) =>
-                    String(id) === String(chanson.id)
-                )
-              ) {
-                return p;
-              }
-
-              return {
-                ...p,
-                songIds: [
-                  ...p.songIds,
-                  chanson.id,
-                ],
-                updatedAt: new Date().toISOString(),
-              };
-            }),
-          },
+          ...playlist,
+          songIds: [...playlist.songIds, songId],
+          updatedAt: new Date().toISOString(),
         };
-      });
-
-      console.log(
-        'Chanson ajoutee a la playlist SQLite :',
-        chanson.title
-      );
-
-      return { success: true };
-    } catch (error) {
-      console.error(
-        'Erreur ajout chanson SQLite :',
-        error
-      );
-
-      return {
-        success: false,
-        message: 'Impossible d’ajouter la chanson.',
-      };
-    } finally {
-      chansonsEnCours.current.delete(cle);
-    }
+      }),
+    }));
   };
 
-  const removeSongFromPlaylist = async (
-    playlistId,
-    songId
-  ) => {
-    if (profileId == null) {
-      return {
-        success: false,
-        message: 'Aucun profil actif.',
-      };
-    }
-
-    if (!String(playlistId).startsWith('local-')) {
-      return {
-        success: false,
-        message: 'Choisis une playlist SQLite.',
-      };
-    }
-
-    const idProfil = String(profileId);
-    const idSQLite = getDemoId(songId);
-    const cle = `${idProfil}:${playlistId}:${idSQLite}`;
-
-    if (chansonsEnCours.current.has(cle)) {
-      return {
-        success: false,
-        message: 'Operation deja en cours.',
-      };
-    }
-
-    chansonsEnCours.current.add(cle);
-
-    try {
-      await retirerChansonPlaylist(
-        idProfil,
-        playlistId,
-        idSQLite
-      );
-
-      setLibraries((previous) => {
-        const current =
-          previous[idProfil] ?? createInitialLibrary();
-
-        return {
-          ...previous,
-          [idProfil]: {
-            ...current,
-            playlists: current.playlists.map((p) =>
-              String(p.id) === String(playlistId)
-                ? {
-                    ...p,
-                    songIds: p.songIds.filter(
-                      (id) =>
-                        String(id) !== String(songId)
-                    ),
-                    updatedAt:
-                      new Date().toISOString(),
-                  }
-                : p
-            ),
-          },
-        };
-      });
-
-      console.log(
-        'Chanson retiree de la playlist SQLite :',
-        songId
-      );
-
-      return { success: true };
-    } catch (error) {
-      console.error(
-        'Erreur retrait chanson SQLite :',
-        error
-      );
-
-      return {
-        success: false,
-        message: 'Impossible de retirer la chanson.',
-      };
-    } finally {
-      chansonsEnCours.current.delete(cle);
-    }
+  const removeSongFromPlaylist = (playlistId, songId) => {
+    updateLibrary((current) => ({
+      ...current,
+      playlists: current.playlists.map((playlist) =>
+        String(playlist.id) === String(playlistId)
+          ? {
+              ...playlist,
+              songIds: playlist.songIds.filter((id) => id !== songId),
+              updatedAt: new Date().toISOString(),
+            }
+          : playlist
+      ),
+    }));
   };
 
   const getPlaylistSongs = (playlistId) => {
     const playlist = getPlaylistById(playlistId);
-
     if (!playlist) return [];
 
-    return playlist.songIds
-      .map((songId) => getDemoSong(songId))
+    return (playlist.songIds || [])
+      .map(
+        (songId) =>
+          favoriteItems.find((s) => s && s.id === songId) ||
+          safeSongs.find((s) => s && s.id === songId)
+      )
       .filter(Boolean);
   };
 
   const isSongInPlaylist = (playlistId, songId) => {
     const playlist = getPlaylistById(playlistId);
-
-    return (
-      playlist?.songIds.some(
-        (id) => String(id) === String(songId)
-      ) ?? false
-    );
+    return playlist?.songIds?.includes(songId) ?? false;
   };
-
-  // =====================================
-  // STATISTIQUES ET CONTEXTE
-  // =====================================
 
   const totalFavorites = favoriteIds.length;
   const totalPlaylists = playlists.length;
@@ -745,18 +446,15 @@ export function LibraryProvider({ children }) {
         favoriteSongs,
         isFavorite,
         toggleFavorite,
-
         playlists,
         createPlaylist,
         deletePlaylist,
         updatePlaylist,
         getPlaylistById,
-
         addSongToPlaylist,
         removeSongFromPlaylist,
         getPlaylistSongs,
         isSongInPlaylist,
-
         totalFavorites,
         totalPlaylists,
       }}

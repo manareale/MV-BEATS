@@ -1,4 +1,3 @@
-
 import {
   View,
   Text,
@@ -16,12 +15,14 @@ import { usePlayer } from '../contexts/PlayerContext';
 // Composant des favoris
 import FavoriteButton from './FavoriteButton';
 
-// Convertir la durée en minutes et secondes
+// Convertir la durée en minutes et secondes de façon sécurisée
 const formatDuration = (duration) => {
-  const minutes = Math.floor(duration / 60);
+  const safeDuration = Number.isFinite(Number(duration)) && Number(duration) > 0
+    ? Math.floor(Number(duration))
+    : 0;
 
-  const seconds = String(duration % 60)
-    .padStart(2, '0');
+  const minutes = Math.floor(safeDuration / 60);
+  const seconds = String(safeDuration % 60).padStart(2, '0');
 
   return `${minutes}:${seconds}`;
 };
@@ -42,6 +43,13 @@ export default function SongCard({
 
   const styles = createStyles(colors);
 
+  if (!song) {
+    return null;
+  }
+
+  // Supporte coverUri (backend) et image (mockData)
+  const imageUri = song.coverUri || song.image || null;
+
   // Vérifier si cette chanson est sélectionnée
   const isCurrentSong =
     currentSong?.id === song.id;
@@ -61,10 +69,10 @@ export default function SongCard({
       >
 
         {/* Image de la chanson */}
-        {song.image ? (
+        {imageUri ? (
 
           <Image
-            source={{ uri: song.image }}
+            source={{ uri: imageUri }}
             style={styles.image}
           />
 
@@ -92,14 +100,14 @@ export default function SongCard({
             ]}
             numberOfLines={1}
           >
-            {song.title}
+            {song.title || 'Titre inconnu'}
           </Text>
 
           <Text
             style={styles.artist}
             numberOfLines={1}
           >
-            {song.artist}
+            {song.artist || 'Artiste inconnu'}
           </Text>
 
           <Text style={styles.duration}>
@@ -112,6 +120,7 @@ export default function SongCard({
 
       {/* Bouton des favoris */}
       <FavoriteButton
+        song={song}
         songId={song.id}
         size={22}
       />

@@ -1,4 +1,3 @@
-
 import {
   Pressable,
   StyleSheet,
@@ -6,33 +5,25 @@ import {
 
 import { Ionicons } from '@expo/vector-icons';
 
-// Contexte du thème
 import { useTheme } from '../contexts/ThemeContext';
-
-// Contexte de la bibliothèque
 import { useLibrary } from '../contexts/LibraryContext';
 
-// Composant réutilisable des favoris
 export default function FavoriteButton({
+  song,
   songId,
   size = 24,
 }) {
-
-  // Récupérer les couleurs du thème actif
   const { colors } = useTheme();
-
-  // Récupérer les fonctions des favoris
   const {
     isFavorite,
     toggleFavorite,
   } = useLibrary();
 
-  // Vérifier si la chanson est favorite
-  const favorite = isFavorite(songId);
+  const resolvedSongId = song?.id ?? songId;
+  const favorite = isFavorite(resolvedSongId);
 
-  // Ajouter ou retirer la chanson des favoris
   const handlePress = () => {
-    toggleFavorite(songId);
+    toggleFavorite(song ?? resolvedSongId);
   };
 
   return (
@@ -54,7 +45,6 @@ export default function FavoriteButton({
         selected: favorite,
       }}
     >
-
       <Ionicons
         name={
           favorite
@@ -68,19 +58,15 @@ export default function FavoriteButton({
             : colors.textSecondary
         }
       />
-
     </Pressable>
   );
 }
 
-// Styles du composant
 const styles = StyleSheet.create({
-
   button: {
     minWidth: 44,
     minHeight: 44,
     alignItems: 'center',
     justifyContent: 'center',
   },
-
 });
