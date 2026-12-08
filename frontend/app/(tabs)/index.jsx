@@ -1,8 +1,4 @@
-import {
-    useEffect,
-    useState,
-    useMemo,
-} from 'react';
+import { useMemo } from 'react';
 
 import {
     View,
@@ -24,7 +20,7 @@ import { useAuth } from '../../contexts/AuthContext';
 import { usePlayer } from '../../contexts/PlayerContext';
 import { useLibrary } from '../../contexts/LibraryContext';
 
-// Composants réutilisables
+// Composants
 import SongCard from '../../components/SongCard';
 import ArtistCard from '../../components/ArtistCard';
 import PlaylistCard from '../../components/PlaylistCard';
@@ -33,24 +29,17 @@ import EmptyState from '../../components/EmptyState';
 import ErrorState from '../../components/ErrorState';
 import LoadingState from '../../components/LoadingState';
 
-// Service API
-import { fetchSongs } from '../../services/songs.api';
-
 // ==========================================
 // FONCTIONS UTILITAIRES
 // ==========================================
 
-// Sécuriser les tableaux
 const EMPTY_ARRAY = [];
 
 const safeArray = (value) =>
-    Array.isArray(value)
-        ? value
-        : EMPTY_ARRAY;
+    Array.isArray(value) ? value : EMPTY_ARRAY;
 
 // Convertir une date en timestamp
 const getTimestamp = (value) => {
-
     if (!value) {
         return 0;
     }
@@ -60,12 +49,10 @@ const getTimestamp = (value) => {
     return Number.isFinite(timestamp)
         ? timestamp
         : 0;
-
 };
 
 // Formater une date
 const formatDate = (value) => {
-
     if (!value) {
         return 'Date inconnue';
     }
@@ -94,76 +81,6 @@ const formatDate = (value) => {
     );
 
     return `${formattedDate} à ${formattedTime}`;
-
-};
-
-// Normaliser les chansons du backend
-const normalizeSong = (song) => {
-
-    const coverUri =
-        song.coverUri ||
-        song.cover_uri ||
-        song.image ||
-        song.cover_url ||
-        song.image_url ||
-        null;
-
-    const artist =
-        song.artist?.name ||
-        song.artistName ||
-        song.artist_name ||
-        (
-            typeof song.artist === 'string'
-                ? song.artist
-                : 'Artiste inconnu'
-        );
-
-    const duration = Number(song.duration);
-
-    return {
-
-        ...song,
-
-        title:
-            song.title ||
-            'Titre inconnu',
-
-        artist,
-
-        artistId:
-            song.artistId ??
-            song.artist_id ??
-            null,
-
-        coverUri,
-
-        image: coverUri,
-
-        audioUrl:
-            song.audioUrl ||
-            song.audio_url ||
-            null,
-
-        duration:
-            Number.isFinite(duration)
-                ? Math.max(0, duration)
-                : 0,
-
-        category:
-            song.category ??
-            null,
-
-        externalId:
-            song.externalId ??
-            song.external_id ??
-            null,
-
-        source:
-            song.source ||
-            'JAMENDO',
-
-    };
-
 };
 
 // ==========================================
@@ -174,9 +91,9 @@ export default function HomeScreen() {
 
     const router = useRouter();
 
-    // ==========================================
+    // ======================================
     // CONTEXTES
-    // ==========================================
+    // ======================================
 
     const { colors } = useTheme();
 
@@ -188,6 +105,7 @@ export default function HomeScreen() {
     } = usePlayer();
 
     const {
+        // Bibliothèque personnelle
         playlists,
         favoriteSongs,
         totalPlaylists,
@@ -195,159 +113,42 @@ export default function HomeScreen() {
         totalSongsInPlaylists,
         recentPlaylists,
         recentAdditions,
+
+        // États des favoris
+        favoritesLoading,
+        favoritesError,
+        refreshFavorites,
+
+        // Catalogue musical partagé
+        catalogSongs,
+        catalogLoading,
+        catalogLoaded,
+        catalogRefreshing,
+        catalogError,
+        catalogArtists,
+        refreshCatalog,
     } = useLibrary();
 
     const styles = createStyles(colors);
 
-    // ==========================================
-    // ÉTATS DU CATALOGUE MUSICAL
-    // ==========================================
+    // ======================================
+    // ÉTATS DU CATALOGUE
+    // ======================================
 
-    const [catalogSongs, setCatalogSongs] =
-        useState([]);
+    const loading =
+        !catalogLoaded && !catalogError;
 
-    const [loading, setLoading] =
-        useState(true);
+    const refreshing = catalogRefreshing;
 
-    const [refreshing, setRefreshing] =
-        useState(false);
+    const error = catalogError;
 
-    const [error, setError] =
-        useState(null);
+    const safeCatalog = safeArray(catalogSongs);
 
-    const [reloadKey, setReloadKey] =
-        useState(0);
-
-    // ==========================================
-    // CHARGEMENT DU CATALOGUE RÉEL
-    // ==========================================
-
-    useEffect(() => {
-
-        let isMounted = true;
-
-        const loadCatalog = async () => {
-
-            try {
-
-                setError(null);
-
-                // Récupérer les chansons depuis MySQL
-                const data = await fetchSongs();
-
-                if (!Array.isArray(data)) {
-
-                    throw new Error(
-                        'Format du catalogue invalide.'
-                    );
-
-                }
-
-                if (!isMounted) {
-                    return;
-                }
-
-                // Normaliser les chansons
-                const normalizedSongs = data
-                    .filter(
-                        (song) => song?.id != null
-                    )
-                    .map(normalizeSong);
-
-                // Éliminer les doublons
-                const uniqueSongs = Array.from(
-
-                    new Map(
-
-                        normalizedSongs.map(
-                            (song) => [
-                                String(song.id),
-                                song,
-                            ]
-                        )
-
-                    ).values()
-
-                );
-
-                setCatalogSongs(uniqueSongs);
-
-            } catch (err) {
-
-                if (!isMounted) {
-                    return;
-                }
-
-                console.warn(
-                    'Erreur catalogue accueil :',
-                    err
-                );
-
-                setError(
-                    err?.message ||
-                    'Impossible de charger le catalogue.'
-                );
-
-            } finally {
-
-                if (isMounted) {
-
-                    setLoading(false);
-
-                    setRefreshing(false);
-
-                }
-
-            }
-
-        };
-
-        loadCatalog();
-
-        return () => {
-
-            isMounted = false;
-
-        };
-
-    }, [reloadKey]);
-
-    // Réessayer après une erreur
-    const retryLoadCatalog = () => {
-
-        setLoading(true);
-
-        setError(null);
-
-        setReloadKey(
-            (previous) => previous + 1
-        );
-
-    };
-
-    // Actualiser le catalogue
-    const refreshCatalog = () => {
-
-        if (loading || refreshing) {
-            return;
-        }
-
-        setRefreshing(true);
-
-        setError(null);
-
-        setReloadKey(
-            (previous) => previous + 1
-        );
-
-    };
-
-    // ==========================================
+    // ======================================
     // DONNÉES DE LA BIBLIOTHÈQUE
-    // ==========================================
+    // ======================================
 
-    const safePlaylists =
-        safeArray(playlists);
+    const safePlaylists = safeArray(playlists);
 
     const safeFavoriteSongs =
         safeArray(favoriteSongs);
@@ -366,37 +167,27 @@ export default function HomeScreen() {
     const playlistSongCount =
         totalSongsInPlaylists ??
         safePlaylists.reduce(
-
             (total, playlist) =>
-
                 total +
-                safeArray(
-                    playlist?.songIds
-                ).length,
-
+                safeArray(playlist?.songIds).length,
             0
-
         );
 
-    // ==========================================
+    // ======================================
     // PLAYLISTS RÉCENTES
-    // ==========================================
+    // ======================================
 
     const sortedRecentPlaylists = useMemo(() => {
 
-        // Utiliser les données du contexte
-        // si elles sont disponibles
         const source =
             Array.isArray(recentPlaylists)
                 ? recentPlaylists
                 : safePlaylists;
 
         return [...source]
-
             .filter(
                 (playlist) => playlist?.id != null
             )
-
             .sort((a, b) => {
 
                 const dateA = getTimestamp(
@@ -414,9 +205,7 @@ export default function HomeScreen() {
                 );
 
                 return dateB - dateA;
-
             })
-
             .slice(0, 5);
 
     }, [
@@ -424,114 +213,52 @@ export default function HomeScreen() {
         safePlaylists,
     ]);
 
-    // ==========================================
+    // ======================================
     // AJOUTS RÉCENTS
-    // ==========================================
+    // ======================================
 
     const sortedRecentAdditions = useMemo(() => {
 
         return [...safeArray(recentAdditions)]
-
             .filter(
                 (addition) =>
                     addition?.song?.id != null
             )
-
             .sort(
-
                 (a, b) =>
-
                     getTimestamp(b.addedAt) -
                     getTimestamp(a.addedAt)
-
             )
-
             .slice(0, 5);
 
     }, [recentAdditions]);
 
-    // ==========================================
+    // ======================================
     // SÉLECTION MUSICALE
-    // ==========================================
+    // ======================================
 
     const selectedSongs = useMemo(() => {
 
-        return catalogSongs.slice(0, 5);
+        return safeCatalog.slice(0, 5);
 
-    }, [catalogSongs]);
+    }, [safeCatalog]);
 
-    // ==========================================
-    // ARTISTES DU CATALOGUE RÉEL
-    // ==========================================
+    // ======================================
+    // ARTISTES DU CATALOGUE
+    // ======================================
 
     const artists = useMemo(() => {
 
-        const artistsMap = new Map();
-
-        catalogSongs.forEach((song) => {
-
-            if (
-                !song.artist ||
-                song.artist === 'Artiste inconnu'
-            ) {
-                return;
-            }
-
-            const artistKey =
-                song.artistId != null
-
-                    ? `artist-${song.artistId}`
-
-                    : `name-${song.artist
-                        .trim()
-                        .toLowerCase()}`;
-
-            if (!artistsMap.has(artistKey)) {
-
-                artistsMap.set(artistKey, {
-
-                    id: artistKey,
-
-                    name: song.artist,
-
-                    image:
-                        song.artistImage ||
-                        song.artist_image ||
-                        null,
-
-                    songCount: 1,
-
-                });
-
-            } else {
-
-                artistsMap.get(
-                    artistKey
-                ).songCount += 1;
-
-            }
-
-        });
-
-        return Array.from(
-            artistsMap.values()
-        )
-
-            .sort(
-                (a, b) =>
-                    b.songCount - a.songCount
-            )
-
+        return safeArray(catalogArtists)
             .slice(0, 10);
 
-    }, [catalogSongs]);
+    }, [catalogArtists]);
 
-    // ==========================================
+    // ======================================
     // STATISTIQUES RAPIDES
-    // ==========================================
+    // ======================================
 
     const stats = [
-
         {
             id: 'playlists',
             label: 'Playlists',
@@ -539,7 +266,6 @@ export default function HomeScreen() {
             icon: 'list-outline',
             route: '/playlists',
         },
-
         {
             id: 'favorites',
             label: 'Favoris',
@@ -547,7 +273,6 @@ export default function HomeScreen() {
             icon: 'heart-outline',
             route: '/favoris',
         },
-
         {
             id: 'songs',
             label: 'Chansons',
@@ -555,17 +280,29 @@ export default function HomeScreen() {
             icon: 'musical-notes-outline',
             route: '/statistiques',
         },
-
     ];
 
-    // ==========================================
+    // ======================================
+    // ACTUALISATION
+    // ======================================
+
+    const retryLoadCatalog = () => {
+        refreshCatalog();
+    };
+
+    const handleRefresh = () => {
+        refreshCatalog();
+        refreshFavorites();
+    };
+
+    // ======================================
     // NAVIGATION ET LECTURE AUDIO
-    // ==========================================
+    // ======================================
 
     // Ouvrir le détail d'une chanson
     const handleSongPress = (
         song,
-        queue = catalogSongs
+        queue = safeCatalog
     ) => {
 
         if (song?.id == null) {
@@ -576,28 +313,24 @@ export default function HomeScreen() {
         setPlaybackQueue?.(queue);
 
         router.push({
-
             pathname: '/chanson/[id]',
-
             params: {
                 id: String(song.id),
             },
-
         });
-
     };
 
     // Lancer ou mettre en pause une chanson
     const handlePlaySong = (
         song,
-        queue = catalogSongs
+        queue = safeCatalog
     ) => {
 
-        playOrToggle(
-            song,
-            queue
-        );
+        if (!song || song.id == null) {
+            return;
+        }
 
+        playOrToggle(song, queue);
     };
 
     // Ouvrir une playlist
@@ -608,44 +341,33 @@ export default function HomeScreen() {
         }
 
         router.push({
-
             pathname: '/playlist/[id]',
-
             params: {
                 id: String(playlist.id),
             },
-
         });
-
     };
 
     // Afficher les informations d'un artiste
     const handleArtistPress = (artist) => {
 
         Alert.alert(
-
             artist.name,
 
             `${artist.songCount} chanson(s) dans le catalogue.`,
 
             [
-
                 {
                     text: 'Fermer',
                     style: 'cancel',
                 },
-
                 {
                     text: 'Explorer',
-
                     onPress: () =>
                         router.navigate('/explorer'),
                 },
-
             ]
-
         );
-
     };
 
     // Ouvrir la destination d'un ajout récent
@@ -656,50 +378,43 @@ export default function HomeScreen() {
             router.push('/favoris');
 
             return;
-
         }
 
         if (addition.playlistId != null) {
 
             router.push({
-
                 pathname: '/playlist/[id]',
-
                 params: {
                     id: String(
                         addition.playlistId
                     ),
                 },
-
             });
-
         }
-
     };
 
-    // File de lecture des ajouts récents
+    // ======================================
+    // FILE DE LECTURE DES AJOUTS RÉCENTS
+    // ======================================
+
     const recentSongsQueue = useMemo(() => {
 
         return Array.from(
-
             new Map(
-
                 sortedRecentAdditions.map(
                     (addition) => [
                         String(addition.song.id),
                         addition.song,
                     ]
                 )
-
             ).values()
-
         );
 
     }, [sortedRecentAdditions]);
 
-    // ==========================================
+    // ======================================
     // AFFICHAGE DU CATALOGUE
-    // ==========================================
+    // ======================================
 
     const renderCatalog = () => {
 
@@ -707,177 +422,242 @@ export default function HomeScreen() {
         if (loading) {
 
             return (
-
                 <LoadingState
                     count={3}
                     message="Chargement de la sélection musicale..."
                 />
-
             );
-
         }
 
-        // Erreur réseau
-        if (error && catalogSongs.length === 0) {
+        // Erreur sans données disponibles
+        if (error && safeCatalog.length === 0) {
 
             return (
-
                 <ErrorState
-
                     icon="cloud-offline-outline"
-
                     title="Catalogue indisponible"
-
-                    message="Impossible de récupérer les chansons. Vérifiez votre connexion."
-
+                    message={
+                        error ||
+                        'Impossible de récupérer les chansons.'
+                    }
                     buttonText="Réessayer"
-
                     onRetry={retryLoadCatalog}
-
+                    isRetrying={catalogLoading}
                 />
-
             );
-
         }
 
         // Catalogue vide
-        if (selectedSongs.length === 0) {
+        if (safeCatalog.length === 0) {
 
             return (
-
                 <EmptyState
-
                     icon="musical-notes-outline"
-
-                    title="Aucune chanson"
-
+                    title="Aucune chanson disponible"
                     message="Le catalogue musical est actuellement vide."
-
                     buttonText="Actualiser"
-
-                    onPress={retryLoadCatalog}
-
+                    onPress={refreshCatalog}
                 />
-
             );
-
         }
 
+        // Catalogue disponible
         return (
-
             <>
 
-                {/* Conserver les anciennes données
-                    si une actualisation échoue */}
+                {/* Conserver les données après une erreur */}
                 {error && (
-
                     <Pressable
-
                         style={styles.networkWarning}
-
                         onPress={refreshCatalog}
-
                         accessibilityRole="button"
-
-                        accessibilityLabel="Réessayer le chargement"
-
+                        accessibilityLabel="Actualiser le catalogue"
                     >
 
                         <Ionicons
-
                             name="cloud-offline-outline"
-
-                            size={22}
-
+                            size={24}
                             color={colors.textSecondary}
-
                         />
 
                         <Text style={styles.networkWarningText}>
-
-                            Actualisation impossible.
-                            Touchez pour réessayer.
-
+                            Impossible d’actualiser le catalogue.
+                            Les dernières chansons chargées restent disponibles.
                         </Text>
 
-                    </Pressable>
+                        <Ionicons
+                            name="refresh-outline"
+                            size={20}
+                            color={colors.primary}
+                        />
 
+                    </Pressable>
                 )}
 
                 {selectedSongs.map((song) => (
 
                     <SongCard
-
                         key={String(song.id)}
-
                         song={song}
 
                         onPress={() =>
                             handleSongPress(
                                 song,
-                                catalogSongs
+                                safeCatalog
                             )
                         }
 
                         onPlay={() =>
                             handlePlaySong(
                                 song,
-                                catalogSongs
+                                safeCatalog
                             )
                         }
-
                     />
 
                 ))}
 
             </>
-
         );
-
     };
 
-    // ==========================================
-    // INTERFACE PRINCIPALE
-    // ==========================================
+    // ======================================
+    // AFFICHAGE DES FAVORIS
+    // ======================================
+
+    const renderFavorites = () => {
+
+        // Chargement initial des favoris
+        if (
+            favoritesLoading &&
+            safeFavoriteSongs.length === 0
+        ) {
+            return (
+                <LoadingState
+                    count={2}
+                    message="Chargement de vos favoris..."
+                />
+            );
+        }
+
+        // Erreur de chargement
+        if (
+            favoritesError &&
+            safeFavoriteSongs.length === 0
+        ) {
+            return (
+                <ErrorState
+                    icon="heart-dislike-outline"
+                    title="Favoris indisponibles"
+                    message={favoritesError}
+                    buttonText="Réessayer"
+                    onRetry={refreshFavorites}
+                    isRetrying={favoritesLoading}
+                />
+            );
+        }
+
+        // Aucun favori
+        if (safeFavoriteSongs.length === 0) {
+
+            return (
+                <EmptyState
+                    icon="heart-outline"
+                    title="Aucun favori"
+                    message="Retrouvez ici vos chansons préférées."
+                    buttonText="Découvrir des chansons"
+                    onPress={() =>
+                        router.navigate('/explorer')
+                    }
+                />
+            );
+        }
+
+        // Favoris disponibles
+        return (
+            <>
+
+                {favoritesError && (
+                    <Pressable
+                        style={styles.networkWarning}
+                        onPress={refreshFavorites}
+                        accessibilityRole="button"
+                    >
+
+                        <Ionicons
+                            name="cloud-offline-outline"
+                            size={22}
+                            color={colors.textSecondary}
+                        />
+
+                        <Text style={styles.networkWarningText}>
+                            Impossible d’actualiser vos favoris.
+                            Appuyez pour réessayer.
+                        </Text>
+
+                    </Pressable>
+                )}
+
+                {safeFavoriteSongs
+                    .slice(0, 3)
+                    .map((song) => (
+
+                        <SongCard
+                            key={String(song.id)}
+                            song={song}
+
+                            onPress={() =>
+                                handleSongPress(
+                                    song,
+                                    safeFavoriteSongs
+                                )
+                            }
+
+                            onPlay={() =>
+                                handlePlaySong(
+                                    song,
+                                    safeFavoriteSongs
+                                )
+                            }
+                        />
+
+                    ))
+                }
+
+            </>
+        );
+    };
+
+    // ======================================
+    // AFFICHAGE PRINCIPAL
+    // ======================================
 
     return (
 
-        <SafeAreaView
-
-            style={styles.container}
-
-            edges={['top', 'left', 'right']}
-
-        >
+        <SafeAreaView style={styles.container}>
 
             <ScrollView
 
-                contentContainerStyle={
-                    styles.content
-                }
+                contentContainerStyle={styles.content}
 
-                showsVerticalScrollIndicator={
-                    false
-                }
+                showsVerticalScrollIndicator={false}
 
                 refreshControl={
-
                     <RefreshControl
-
-                        refreshing={refreshing}
-
-                        onRefresh={refreshCatalog}
-
+                        refreshing={
+                            refreshing ||
+                            (
+                                catalogLoading &&
+                                catalogLoaded
+                            )
+                        }
+                        onRefresh={handleRefresh}
                         tintColor={colors.primary}
-
                         colors={[colors.primary]}
-
                         progressBackgroundColor={
                             colors.surface
                         }
-
                     />
-
                 }
 
             >
@@ -891,45 +671,30 @@ export default function HomeScreen() {
                     <View style={styles.logoContainer}>
 
                         <Ionicons
-
-                            name="musical-notes"
-
+                            name="headset"
                             size={30}
-
                             color={colors.primary}
-
                         />
 
                         <Text style={styles.logo}>
-
                             MV Beats
-
                         </Text>
 
                     </View>
 
                     <Pressable
-
                         style={styles.profileButton}
-
                         onPress={() =>
                             router.navigate('/profil')
                         }
-
                         accessibilityRole="button"
-
                         accessibilityLabel="Ouvrir mon profil"
-
                     >
 
                         <Ionicons
-
                             name="person-circle-outline"
-
-                            size={36}
-
-                            color={colors.text}
-
+                            size={34}
+                            color={colors.primary}
                         />
 
                     </Pressable>
@@ -944,10 +709,7 @@ export default function HomeScreen() {
 
                     <Text style={styles.welcomeTitle}>
 
-                        Bonjour, {
-                            profile?.name ||
-                            'Utilisateur'
-                        }
+                        Bonjour, {profile?.name || 'Mélomane'} !
 
                     </Text>
 
@@ -960,119 +722,97 @@ export default function HomeScreen() {
                 </View>
 
                 {/* ================================= */}
-                {/* STATISTIQUES RAPIDES */}
+                {/* STATISTIQUES PERSONNELLES */}
                 {/* ================================= */}
 
-                <View style={styles.statsContainer}>
+                <View>
 
-                    {stats.map((stat) => (
-
-                        <Pressable
-
-                            key={stat.id}
-
-                            style={({ pressed }) => [
-
-                                styles.statCard,
-
-                                {
-                                    opacity:
-                                        pressed
-                                            ? 0.7
-                                            : 1,
-                                },
-
-                            ]}
-
-                            onPress={() =>
-                                router.push(stat.route)
-                            }
-
-                            accessibilityRole="button"
-
-                            accessibilityLabel={
-                                `${stat.label} : ${stat.value}`
-                            }
-
-                        >
-
-                            <Ionicons
-
-                                name={stat.icon}
-
-                                size={26}
-
-                                color={colors.primary}
-
-                            />
-
-                            <Text style={styles.statValue}>
-
-                                {stat.value}
-
-                            </Text>
-
-                            <Text style={styles.statLabel}>
-
-                                {stat.label}
-
-                            </Text>
-
-                        </Pressable>
-
-                    ))}
-
-                </View>
-
-                <Text style={styles.statsDescription}>
-
-                    Le nombre de chansons correspond au total
-                    des chansons présentes dans vos playlists.
-
-                </Text>
-
-                {/* Statistiques détaillées */}
-                <Pressable
-
-                    style={styles.statisticsButton}
-
-                    onPress={() =>
-                        router.push('/statistiques')
-                    }
-
-                    accessibilityRole="button"
-
-                    accessibilityLabel="Voir mes statistiques"
-
-                >
-
-                    <Ionicons
-
-                        name="stats-chart-outline"
-
-                        size={23}
-
-                        color={colors.primary}
-
+                    <SectionHeader
+                        title="Ma bibliothèque"
                     />
 
-                    <Text style={styles.statisticsButtonText}>
+                    <View style={styles.statsContainer}>
 
-                        Voir mes statistiques
+                        {stats.map((stat) => (
+
+                            <Pressable
+
+                                key={stat.id}
+
+                                style={styles.statCard}
+
+                                onPress={() =>
+                                    router.push(stat.route)
+                                }
+
+                                accessibilityRole="button"
+
+                                accessibilityLabel={
+                                    `${stat.label} : ${stat.value}`
+                                }
+
+                            >
+
+                                <Ionicons
+                                    name={stat.icon}
+                                    size={25}
+                                    color={colors.primary}
+                                />
+
+                                <Text style={styles.statValue}>
+                                    {stat.value}
+                                </Text>
+
+                                <Text style={styles.statLabel}>
+                                    {stat.label}
+                                </Text>
+
+                            </Pressable>
+
+                        ))}
+
+                    </View>
+
+                    <Text style={styles.statsDescription}>
+
+                        Le nombre de chansons correspond au total
+                        des chansons présentes dans vos playlists.
 
                     </Text>
 
-                    <Ionicons
+                    <Pressable
 
-                        name="chevron-forward"
+                        style={styles.statisticsButton}
 
-                        size={20}
+                        onPress={() =>
+                            router.push('/statistiques')
+                        }
 
-                        color={colors.textSecondary}
+                        accessibilityRole="button"
 
-                    />
+                    >
 
-                </Pressable>
+                        <Ionicons
+                            name="stats-chart-outline"
+                            size={23}
+                            color={colors.primary}
+                        />
+
+                        <Text style={styles.statisticsButtonText}>
+
+                            Voir mes statistiques
+
+                        </Text>
+
+                        <Ionicons
+                            name="chevron-forward"
+                            size={20}
+                            color={colors.textSecondary}
+                        />
+
+                    </Pressable>
+
+                </View>
 
                 {/* ================================= */}
                 {/* PLAYLISTS RÉCENTES */}
@@ -1092,7 +832,7 @@ export default function HomeScreen() {
 
                     <Text style={styles.sectionDescription}>
 
-                        Vos playlists les plus récemment modifiées.
+                        Retrouvez vos playlists récemment modifiées.
 
                     </Text>
 
@@ -1102,9 +842,7 @@ export default function HomeScreen() {
 
                             horizontal
 
-                            showsHorizontalScrollIndicator={
-                                false
-                            }
+                            showsHorizontalScrollIndicator={false}
 
                             contentContainerStyle={
                                 styles.horizontalList
@@ -1117,9 +855,7 @@ export default function HomeScreen() {
 
                                     <PlaylistCard
 
-                                        key={String(
-                                            playlist.id
-                                        )}
+                                        key={String(playlist.id)}
 
                                         playlist={playlist}
 
@@ -1144,7 +880,7 @@ export default function HomeScreen() {
 
                             title="Aucune playlist"
 
-                            message="Créez votre première playlist."
+                            message="Créez votre première playlist pour organiser vos chansons préférées."
 
                             buttonText="Créer une playlist"
 
@@ -1170,21 +906,21 @@ export default function HomeScreen() {
 
                     <Text style={styles.sectionDescription}>
 
-                        Les dernières chansons ajoutées à vos
-                        favoris et à vos playlists.
+                        Vos dernières chansons ajoutées aux favoris
+                        ou à vos playlists.
 
                     </Text>
 
                     {sortedRecentAdditions.length > 0 ? (
 
                         sortedRecentAdditions.map(
-                            (addition) => (
+                            (addition, index) => (
 
                                 <View
 
                                     key={
-                                        addition.id ??
-                                        `${addition.type}-${addition.playlistId ?? ''}-${addition.song.id}`
+                                        addition.id ||
+                                        `${addition.type}-${addition.song.id}-${index}`
                                     }
 
                                     style={styles.additionCard}
@@ -1213,7 +949,6 @@ export default function HomeScreen() {
 
                                     <View style={styles.additionFooter}>
 
-                                        {/* Destination de l'ajout */}
                                         <Pressable
 
                                             style={
@@ -1228,20 +963,13 @@ export default function HomeScreen() {
 
                                             accessibilityRole="button"
 
-                                            accessibilityLabel={
-                                                addition.label ||
-                                                'Voir la destination'
-                                            }
-
                                         >
 
                                             <Ionicons
 
                                                 name={
                                                     addition.type === 'favorite'
-
                                                         ? 'heart'
-
                                                         : 'list-outline'
                                                 }
 
@@ -1261,50 +989,38 @@ export default function HomeScreen() {
 
                                                 {
                                                     addition.label ||
-
                                                     (
                                                         addition.type === 'favorite'
-
                                                             ? 'Ajoutée aux favoris'
-
-                                                            : 'Ajoutée à une playlist'
+                                                            : `Ajoutée à ${addition.playlistName || 'une playlist'}`
                                                     )
                                                 }
 
                                             </Text>
 
                                             <Ionicons
-
                                                 name="chevron-forward"
-
-                                                size={14}
-
-                                                color={colors.primary}
-
+                                                size={15}
+                                                color={colors.textSecondary}
                                             />
 
                                         </Pressable>
 
-                                        {/* Date de l'ajout */}
                                         <View style={styles.dateContainer}>
 
                                             <Ionicons
-
                                                 name="time-outline"
-
                                                 size={14}
-
-                                                color={
-                                                    colors.textSecondary
-                                                }
-
+                                                color={colors.textSecondary}
                                             />
 
                                             <Text style={styles.dateText}>
 
-                                                {formatDate(
-                                                    addition.addedAt
-                                                )}
+                                                {
+                                                    formatDate(
+                                                        addition.addedAt
+                                                    )
+                                                }
 
                                             </Text>
 
@@ -1323,21 +1039,9 @@ export default function HomeScreen() {
 
                             icon="time-outline"
 
-                            title={
-                                Array.isArray(recentAdditions)
+                            title="Aucun ajout récent"
 
-                                    ? 'Aucun ajout récent'
-
-                                    : 'Ajouts récents indisponibles'
-                            }
-
-                            message={
-                                Array.isArray(recentAdditions)
-
-                                    ? 'Ajoutez des chansons à vos favoris ou à une playlist pour les retrouver ici.'
-
-                                    : 'Les données des ajouts récents ne sont pas encore disponibles.'
-                            }
+                            message="Ajoutez des chansons à vos favoris ou à une playlist pour les retrouver ici."
 
                             buttonText="Explorer les chansons"
 
@@ -1367,62 +1071,12 @@ export default function HomeScreen() {
 
                     />
 
-                    {safeFavoriteSongs.length > 0 ? (
-
-                        safeFavoriteSongs
-
-                            .slice(0, 3)
-
-                            .map((song) => (
-
-                                <SongCard
-
-                                    key={String(song.id)}
-
-                                    song={song}
-
-                                    onPress={() =>
-                                        handleSongPress(
-                                            song,
-                                            safeFavoriteSongs
-                                        )
-                                    }
-
-                                    onPlay={() =>
-                                        handlePlaySong(
-                                            song,
-                                            safeFavoriteSongs
-                                        )
-                                    }
-
-                                />
-
-                            ))
-
-                    ) : (
-
-                        <EmptyState
-
-                            icon="heart-outline"
-
-                            title="Aucun favori"
-
-                            message="Retrouvez ici vos chansons préférées."
-
-                            buttonText="Découvrir des chansons"
-
-                            onPress={() =>
-                                router.navigate('/explorer')
-                            }
-
-                        />
-
-                    )}
+                    {renderFavorites()}
 
                 </View>
 
                 {/* ================================= */}
-                {/* SÉLECTION MUSICALE RÉELLE */}
+                {/* SÉLECTION MUSICALE */}
                 {/* ================================= */}
 
                 <View style={styles.section}>
@@ -1450,18 +1104,14 @@ export default function HomeScreen() {
                     <View style={styles.section}>
 
                         <SectionHeader
-
                             title="Artistes à découvrir"
-
                         />
 
                         <ScrollView
 
                             horizontal
 
-                            showsHorizontalScrollIndicator={
-                                false
-                            }
+                            showsHorizontalScrollIndicator={false}
 
                             contentContainerStyle={
                                 styles.horizontalList
@@ -1473,14 +1123,12 @@ export default function HomeScreen() {
 
                                 <ArtistCard
 
-                                    key={artist.id}
+                                    key={String(artist.id)}
 
                                     artist={artist}
 
                                     onPress={() =>
-                                        handleArtistPress(
-                                            artist
-                                        )
+                                        handleArtistPress(artist)
                                     }
 
                                 />
@@ -1498,7 +1146,6 @@ export default function HomeScreen() {
         </SafeAreaView>
 
     );
-
 }
 
 // ==========================================

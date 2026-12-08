@@ -1,43 +1,139 @@
-const BASE_URL = process.env.EXPO_PUBLIC_API_URL ?? 'http://localhost:3000';
+// services/songs.api.js
+
+import api, {
+    ApiError,
+    isNotFoundError,
+} from './apiClient';
+
+// ==========================================
+// 1. RÉCUPÉRER LE CATALOGUE MUSICAL
+// ==========================================
 
 export async function fetchSongs(options = {}) {
+    // Compatibilité avec les anciens appels.
     const safeOptions =
         options && typeof options === 'object'
             ? options
             : { category: options };
 
-    const { search = '', artistId = null, category = null } = safeOptions;
-    const params = new URLSearchParams();
+    const {
+        search = '',
+        artistId = null,
+        category = null,
+    } = safeOptions;
 
+    const query = {};
+
+    // Recherche par titre ou artiste.
     if (typeof search === 'string' && search.trim()) {
-        params.set('search', search.trim());
+        query.search = search.trim();
     }
 
-    if (artistId) {
-        params.set('artistId', String(artistId));
+    // Filtrage par artiste.
+    if (artistId != null && artistId !== '') {
+        const parsedArtistId = Number(artistId);
+
+        if (
+            !Number.isInteger(parsedArtistId) ||
+            parsedArtistId <= 0
+        ) {
+            throw new ApiError(
+                'Identifiant d’artiste invalide.',
+                { code: 'INVALID_ARTIST_ID' }
+            );
+        }
+
+        query.artistId = parsedArtistId;
     }
 
+    // Filtrage par catégorie musicale.
     if (category && String(category).trim()) {
-        params.set('category', String(category).trim().toLowerCase());
+        query.category = String(category)
+            .trim()
+            .toLowerCase();
     }
 
-    const query = params.toString();
-    const url = `${BASE_URL}/songs${query ? `?${query}` : ''}`;
+    const songs = await api.get('/songs', {
+        query,
+    });
 
-    const res = await fetch(url);
-    if (!res.ok) {
-        throw new Error(`HTTP ${res.status}`);
+    // Vérifier le format retourné par le backend.
+    if (!Array.isArray(songs)) {
+        throw new ApiError(
+            'Le catalogue musical retourné est invalide.',
+            { code: 'INVALID_RESPONSE' }
+        );
     }
-    return res.json();
+
+    return songs;
 }
 
+// ==========================================
+// 2. RÉCUPÉRER UNE CHANSON PAR SON ID
+// ==========================================
+
 export async function fetchSongById(id) {
-    const res = await fetch(`${BASE_URL}/songs/${encodeURIComponent(id)}`);
-    if (res.status === 404) {
-        return null;
+    const songId = Number(id);
+
+    if (
+        !Number.isInteger(songId) ||
+        songId <= 0
+    ) {
+        throw new ApiError(
+            'Identifiant de chanson invalide.',
+            { code: 'INVALID_SONG_ID' }
+        );
     }
-    if (!res.ok) {
-        throw new Error(`HTTP ${res.status}`);
+
+    try {
+        const song = await api.get(
+            `/songs/${encodeURIComponent(songId)}`
+        );
+
+        if (
+            !song ||
+            typeof song !== 'object' ||
+            Array.isArray(song) ||
+            song.id == null
+        ) {
+            throw new ApiError(
+                'Les données de la chanson sont invalides.',
+                { code: 'INVALID_RESPONSE' }
+            );
+        }
+
+        return song;
+
+    } catch (error) {
+        // Conserver le comportement de l'ancien service.
+        if (isNotFoundError(error)) {
+            return null;
+        }
+
+        throw error;
     }
-    return res.json();
+}
+
+// ==========================================
+// 3. RECHERCHER DES CHANSONS
+// ==========================================
+
+export async function searchSongs(search) {
+    return fetchSongs({ search });
+}
+
+// ==========================================
+// 4. CHANSONS PAR CATÉGORIE
+// ==========================================
+
+export async function fetchSongsByCategory(category) {
+    return fetchSongs({ category });
+}
+
+// ==========================================
+// 5. CHANSONS PAR ARTISTE
+// ==========================================
+
+export async function fetchSongsByArtist(artistId) {
+    return fetchSongs({ artistId });
 }

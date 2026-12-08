@@ -4,12 +4,11 @@ import {
     useEffect,
     useState,
     useRef,
+    useMemo,
 } from 'react';
 
-// Contextes
 import { useAuth } from './AuthContext';
 
-// Services API
 import {
     fetchFavorites,
     addFavoriteApi,
@@ -21,22 +20,32 @@ import {
     fetchSongById,
 } from '../services/songs.api';
 
+import {
+    isUnauthorizedError,
+} from '../services/apiClient';
+
+// ==========================================
+// CONTEXTE
+// ==========================================
+
 const LibraryContext = createContext(null);
 
 // ==========================================
 // FONCTIONS UTILITAIRES
 // ==========================================
 
-// Comparer les identifiants numériques et textuels
-const sameId = (first, second) => {
-    return (
-        first != null &&
-        second != null &&
-        String(first) === String(second)
-    );
-};
+const sameId = (first, second) =>
+    first != null &&
+    second != null &&
+    String(first) === String(second);
 
-// Extraire une pochette depuis plusieurs formats
+const normalizeText = (value) =>
+    String(value ?? '')
+        .trim()
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '');
+
 const extractCover = (...sources) => {
     for (const source of sources) {
         if (!source) continue;
@@ -69,7 +78,6 @@ const extractCover = (...sources) => {
     return null;
 };
 
-// Normaliser les informations d'un artiste
 const extractArtist = (...sources) => {
     for (const source of sources) {
         if (!source) continue;
@@ -94,7 +102,10 @@ const extractArtist = (...sources) => {
     return 'Artiste inconnu';
 };
 
-// Normaliser une chanson provenant du backend
+// ==========================================
+// NORMALISATION DES CHANSONS
+// ==========================================
+
 const normalizeSong = (song, previous = {}) => {
     if (!song || song.id == null) {
         return null;
@@ -105,6 +116,9 @@ const normalizeSong = (song, previous = {}) => {
     const duration = Number(
         song.duration ?? previous.duration ?? 0
     );
+
+    const category =
+        song.category ?? previous.category ?? null;
 
     return {
         ...previous,
@@ -119,8 +133,15 @@ const normalizeSong = (song, previous = {}) => {
 
         artist: extractArtist(song, previous),
 
+        artistId:
+            song.artistId ??
+            song.artist_id ??
+            previous.artistId ??
+            null,
+
         album:
             song.album?.name ||
+            song.albumName ||
             song.album_name ||
             (
                 typeof song.album === 'string'
@@ -144,15 +165,40 @@ const normalizeSong = (song, previous = {}) => {
                 ? Math.max(0, duration)
                 : 0,
 
+        category:
+            typeof category === 'string'
+                ? category.trim().toLowerCase() || null
+                : null,
+
         categoryId:
             song.categoryId ??
             song.category_id ??
             previous.categoryId ??
             null,
+
+        externalId:
+            song.externalId ??
+            song.external_id ??
+            previous.externalId ??
+            null,
+
+        releaseDate:
+            song.releaseDate ??
+            song.release_date ??
+            previous.releaseDate ??
+            null,
+
+        source:
+            song.source ||
+            previous.source ||
+            'Source inconnue',
     };
 };
 
-// Normaliser une chanson provenant des favoris
+// ==========================================
+// NORMALISATION DES FAVORIS
+// ==========================================
+
 const normalizeFavoriteSong = (
     row,
     knownSongs = {}
@@ -218,7 +264,6 @@ const normalizeFavoriteSong = (
     );
 };
 
-// Vérifier si une ligne est supprimée
 const isDeleted = (row) => {
     const value =
         row?.isDeleted ?? row?.is_deleted;
@@ -231,7 +276,10 @@ const isDeleted = (row) => {
     );
 };
 
-// Extraire la date d'ajout d'un favori
+// ==========================================
+// GESTION DES DATES
+// ==========================================
+
 const extractFavoriteDate = (row) => {
     const date =
         row?.favoriteAddedAt ??
@@ -253,7 +301,6 @@ const extractFavoriteDate = (row) => {
         : parsedDate.toISOString();
 };
 
-// Convertir une date pour le tri
 const dateValue = (date) => {
     if (!date) return 0;
 
@@ -263,10 +310,9 @@ const dateValue = (date) => {
 };
 
 // ==========================================
-// BIBLIOTHEQUE INITIALE
+// BIBLIOTHÈQUE INITIALE
 // ==========================================
 
-// Aucune donnée fictive dans les vrais profils
 const createInitialLibrary = () => ({
     favoriteIds: [],
     favoriteItems: [],
@@ -282,7 +328,7 @@ const createInitialLibrary = () => ({
 });
 
 // ==========================================
-// PROVIDER
+// PROVIDER PRINCIPAL
 // ==========================================
 
 export function LibraryProvider({ children }) {
@@ -291,21 +337,29 @@ export function LibraryProvider({ children }) {
         profile,
         token,
         isAuthenticated,
+        handleSessionExpired,
     } = useAuth();
 
     const profileId = profile?.id ?? null;
 
-    // Identifier la bibliothèque par utilisateur et profil
+    // Bibliothèque indépendante pour chaque profil.
     const libraryKey =
         user?.id != null && profileId != null
             ? `${user.id}:${profileId}`
             : null;
 
-    // Bibliothèques indépendantes
+    // ======================================
+    // ÉTATS DE LA BIBLIOTHÈQUE
+    // ======================================
+
     const [libraries, setLibraries] = useState({});
 
-    // Catalogue musical réel
-    const [catalogSongs, setCatalogSongs] = useState([]);
+    // ======================================
+    // ÉTATS DU CATALOGUE
+    // ======================================
+
+    const [catalogSongs, setCatalogSongs] =
+        useState([]);
 
     const [catalogLoading, setCatalogLoading] =
         useState(false);
@@ -313,27 +367,46 @@ export function LibraryProvider({ children }) {
     const [catalogError, setCatalogError] =
         useState(null);
 
-    // Rechargement manuel des favoris
+    const [catalogLoaded, setCatalogLoaded] =
+        useState(false);
+
+    const [catalogReloadKey, setCatalogReloadKey] =
+        useState(0);
+
+    const catalogRefreshing =
+        catalogLoading && catalogLoaded;
+
+    const catalogRequestRef = useRef(false);
+
+    // ======================================
+    // RÉFÉRENCES ET FAVORIS
+    // ======================================
+
     const [favoritesReloadKey, setFavoritesReloadKey] =
         useState(0);
 
-    // Empêcher plusieurs opérations simultanées
-    const favoriteOperations = useRef(new Set());
+    const favoriteOperations = useRef(new Map());
 
     const playlistCounter = useRef(0);
 
-    // Identifier la session active
     const sessionRef = useRef(null);
 
     useEffect(() => {
-        sessionRef.current = token;
+        const session = { token };
+
+        sessionRef.current = session;
 
         return () => {
-            sessionRef.current = null;
+            if (sessionRef.current === session) {
+                sessionRef.current = null;
+            }
         };
     }, [token]);
 
-    // Bibliothèque du profil actif
+    // ======================================
+    // BIBLIOTHÈQUE ACTIVE
+    // ======================================
+
     const library =
         libraryKey != null
             ? libraries[libraryKey] ??
@@ -351,9 +424,9 @@ export function LibraryProvider({ children }) {
         favoritesError,
     } = library;
 
-    // ==========================================
-    // MODIFICATION DE LA BIBLIOTHEQUE
-    // ==========================================
+    // ======================================
+    // MODIFICATION DE LA BIBLIOTHÈQUE
+    // ======================================
 
     const updateLibraryByKey = (key, updater) => {
         if (key == null) {
@@ -376,24 +449,28 @@ export function LibraryProvider({ children }) {
         updateLibraryByKey(libraryKey, updater);
     };
 
-    // ==========================================
-    // REINITIALISATION A LA DECONNEXION
-    // ==========================================
+    // ======================================
+    // RÉINITIALISATION À LA DÉCONNEXION
+    // ======================================
 
     useEffect(() => {
         if (!isAuthenticated) {
             setLibraries({});
+
             setCatalogSongs([]);
+            setCatalogLoaded(false);
             setCatalogError(null);
             setCatalogLoading(false);
+
+            catalogRequestRef.current = false;
 
             favoriteOperations.current.clear();
         }
     }, [isAuthenticated]);
 
-    // ==========================================
-    // CHARGEMENT DU CATALOGUE REEL
-    // ==========================================
+    // ======================================
+    // CHARGEMENT DU CATALOGUE MUSICAL
+    // ======================================
 
     useEffect(() => {
         if (!isAuthenticated) {
@@ -402,11 +479,14 @@ export function LibraryProvider({ children }) {
 
         let active = true;
 
+        catalogRequestRef.current = true;
+
         const loadCatalog = async () => {
             try {
                 setCatalogLoading(true);
                 setCatalogError(null);
 
+                // GET /songs
                 const rows = await fetchSongs();
 
                 if (!Array.isArray(rows)) {
@@ -423,6 +503,7 @@ export function LibraryProvider({ children }) {
                     .map((song) => normalizeSong(song))
                     .filter(Boolean);
 
+                // Supprimer les doublons.
                 const uniqueSongs = Array.from(
                     new Map(
                         normalized.map((song) => [
@@ -433,22 +514,28 @@ export function LibraryProvider({ children }) {
                 );
 
                 setCatalogSongs(uniqueSongs);
+                setCatalogLoaded(true);
 
             } catch (error) {
-                if (!active) return;
+                if (!active) {
+                    return;
+                }
 
                 console.warn(
                     'Erreur du catalogue :',
                     error
                 );
 
+                // Conserver les anciennes chansons
+                // si le réseau devient indisponible.
                 setCatalogError(
-                    error.message ||
+                    error?.message ||
                     'Impossible de charger le catalogue.'
                 );
 
             } finally {
                 if (active) {
+                    catalogRequestRef.current = false;
                     setCatalogLoading(false);
                 }
             }
@@ -458,13 +545,176 @@ export function LibraryProvider({ children }) {
 
         return () => {
             active = false;
+            catalogRequestRef.current = false;
         };
 
-    }, [isAuthenticated, token]);
+    }, [
+        isAuthenticated,
+        token,
+        catalogReloadKey,
+    ]);
 
-    // ==========================================
-    // RECHERCHE DES INFORMATIONS D'UNE CHANSON
-    // ==========================================
+    // ======================================
+    // ACTUALISATION DU CATALOGUE
+    // ======================================
+
+    const refreshCatalog = () => {
+        if (
+            !isAuthenticated ||
+            catalogRequestRef.current
+        ) {
+            return false;
+        }
+
+        catalogRequestRef.current = true;
+
+        setCatalogLoading(true);
+        setCatalogError(null);
+
+        setCatalogReloadKey(
+            (previous) => previous + 1
+        );
+
+        return true;
+    };
+
+    // ======================================
+    // RECHERCHE LOCALE
+    // ======================================
+
+    const searchSongs = (query = '') => {
+        const normalizedQuery =
+            normalizeText(query);
+
+        if (!normalizedQuery) {
+            return catalogSongs;
+        }
+
+        return catalogSongs.filter((song) => {
+            const title =
+                normalizeText(song.title);
+
+            const artist =
+                normalizeText(song.artist);
+
+            return (
+                title.includes(normalizedQuery) ||
+                artist.includes(normalizedQuery)
+            );
+        });
+    };
+
+    // ======================================
+    // FILTRAGE PAR CATÉGORIE
+    // ======================================
+
+    const getSongsByCategory = (category) => {
+        const categoryKey =
+            normalizeText(category);
+
+        if (!categoryKey) {
+            return catalogSongs;
+        }
+
+        return catalogSongs.filter(
+            (song) =>
+                normalizeText(song.category) ===
+                categoryKey
+        );
+    };
+
+    // ======================================
+    // FILTRAGE PAR ARTISTE
+    // ======================================
+
+    const getSongsByArtist = (artistId) => {
+        if (artistId == null) {
+            return [];
+        }
+
+        return catalogSongs.filter(
+            (song) =>
+                sameId(song.artistId, artistId) ||
+                (
+                    song.artistId != null &&
+                    `artist-${song.artistId}` ===
+                        String(artistId)
+                ) ||
+                (
+                    song.artistId == null &&
+                    `name-${normalizeText(song.artist)}` ===
+                        String(artistId)
+                )
+        );
+    };
+
+    // ======================================
+    // ARTISTES DU CATALOGUE
+    // ======================================
+
+    const catalogArtists = useMemo(() => {
+        const artists = new Map();
+
+        for (const song of catalogSongs) {
+            if (
+                !song.artist ||
+                song.artist === 'Artiste inconnu'
+            ) {
+                continue;
+            }
+
+            const id =
+                song.artistId != null
+                    ? `artist-${song.artistId}`
+                    : `name-${normalizeText(song.artist)}`;
+
+            if (!artists.has(id)) {
+                artists.set(id, {
+                    id,
+
+                    artistId:
+                        song.artistId ?? null,
+
+                    name: song.artist,
+
+                    image:
+                        song.artistImage ||
+                        song.artist_image ||
+                        null,
+
+                    songCount: 0,
+                });
+            }
+
+            artists.get(id).songCount += 1;
+        }
+
+        return Array.from(
+            artists.values()
+        ).sort(
+            (a, b) => b.songCount - a.songCount
+        );
+
+    }, [catalogSongs]);
+
+    // ======================================
+    // CATÉGORIES DISPONIBLES
+    // ======================================
+
+    const catalogCategories = useMemo(() => {
+        return Array.from(
+            new Set(
+                catalogSongs
+                    .map((song) => song.category)
+                    .filter(Boolean)
+            )
+        ).sort();
+
+    }, [catalogSongs]);
+
+    // ======================================
+    // RÉCUPÉRER UNE CHANSON
+    // ======================================
 
     const getSongById = (songId) => {
         if (songId == null) {
@@ -500,9 +750,16 @@ export function LibraryProvider({ children }) {
         );
     };
 
-    // Enregistrer les informations d'une chanson
+    // ======================================
+    // ENREGISTRER UNE CHANSON EN MÉMOIRE
+    // ======================================
+
     const registerSong = (song) => {
-        if (!song || song.id == null) {
+        if (
+            !song ||
+            song.id == null ||
+            libraryKey == null
+        ) {
             return;
         }
 
@@ -525,9 +782,9 @@ export function LibraryProvider({ children }) {
         });
     };
 
-    // ==========================================
+    // ======================================
     // CHARGEMENT DES FAVORIS DEPUIS L'API
-    // ==========================================
+    // ======================================
 
     useEffect(() => {
         if (
@@ -551,6 +808,7 @@ export function LibraryProvider({ children }) {
             );
 
             try {
+                // GET /favorites
                 const rows = await fetchFavorites({
                     token,
                     profileId,
@@ -633,6 +891,11 @@ export function LibraryProvider({ children }) {
                     return;
                 }
 
+                if (isUnauthorizedError(error)) {
+                    handleSessionExpired?.(token);
+                    return;
+                }
+
                 console.warn(
                     'Erreur chargement favoris :',
                     error
@@ -646,7 +909,7 @@ export function LibraryProvider({ children }) {
                         favoritesLoading: false,
 
                         favoritesError:
-                            error.message ||
+                            error?.message ||
                             'Impossible de charger les favoris.',
                     })
                 );
@@ -666,23 +929,28 @@ export function LibraryProvider({ children }) {
         favoritesReloadKey,
     ]);
 
-    // Recharger les favoris
+    // ======================================
+    // ACTUALISATION DES FAVORIS
+    // ======================================
+
     const refreshFavorites = () => {
         if (
             libraryKey == null ||
             favoritesLoading
         ) {
-            return;
+            return false;
         }
 
         const prefix = `${libraryKey}:`;
 
         const hasPendingOperation = Array.from(
-            favoriteOperations.current
-        ).some((key) => key.startsWith(prefix));
+            favoriteOperations.current.keys()
+        ).some(
+            (key) => key.startsWith(prefix)
+        );
 
         if (hasPendingOperation) {
-            return;
+            return false;
         }
 
         updateLibrary((current) => ({
@@ -694,11 +962,13 @@ export function LibraryProvider({ children }) {
         setFavoritesReloadKey(
             (previous) => previous + 1
         );
+
+        return true;
     };
 
-    // ==========================================
-    // FAVORIS
-    // ==========================================
+    // ======================================
+    // VÉRIFIER SI UNE CHANSON EST FAVORITE
+    // ======================================
 
     const isFavorite = (songId) => {
         return favoriteIds.some(
@@ -706,7 +976,10 @@ export function LibraryProvider({ children }) {
         );
     };
 
-    // Ajouter ou retirer un favori
+    // ======================================
+    // AJOUTER OU RETIRER UN FAVORI
+    // ======================================
+
     const toggleFavorite = async (songOrId) => {
         const isObject =
             songOrId != null &&
@@ -732,21 +1005,22 @@ export function LibraryProvider({ children }) {
         if (favoritesLoading) {
             return {
                 success: false,
-                message: 'Chargement des favoris en cours.',
+                message:
+                    'Chargement des favoris en cours.',
             };
         }
 
         if (favoritesError) {
             return {
                 success: false,
-                message: 'Rechargez vos favoris avant de réessayer.',
+                message:
+                    'Rechargez vos favoris avant de réessayer.',
             };
         }
 
         const operationKey =
             `${libraryKey}:${songId}`;
 
-        // Empêcher les doubles clics
         if (
             favoriteOperations.current.has(
                 operationKey
@@ -754,31 +1028,46 @@ export function LibraryProvider({ children }) {
         ) {
             return {
                 success: false,
-                message: 'Une opération est déjà en cours.',
+                message:
+                    'Une opération est déjà en cours.',
             };
         }
 
-        favoriteOperations.current.add(operationKey);
+        const operation = Symbol('favorite');
+
+        favoriteOperations.current.set(
+            operationKey,
+            operation
+        );
 
         const alreadyFavorite =
             isFavorite(songId);
 
-        const activeToken = token;
+        const activeSession =
+            sessionRef.current;
 
-        const targetLibraryKey = libraryKey;
+        const targetLibraryKey =
+            libraryKey;
+
+        const isCurrentSession = () =>
+            activeSession != null &&
+            activeSession.token === token &&
+            sessionRef.current === activeSession;
 
         try {
+            // ==================================
+            // SUPPRIMER UN FAVORI
+            // ==================================
+
             if (alreadyFavorite) {
-                // Suppression réelle dans MySQL
+                // DELETE /favorites/:songId
                 await removeFavoriteApi({
                     songId,
                     token,
                     profileId,
                 });
 
-                if (
-                    sessionRef.current !== activeToken
-                ) {
+                if (!isCurrentSession()) {
                     return {
                         success: false,
                         message: 'La session a changé.',
@@ -823,13 +1112,22 @@ export function LibraryProvider({ children }) {
                 };
             }
 
-            // Récupérer les informations de la chanson
+            // ==================================
+            // AJOUTER UN FAVORI
+            // ==================================
+
+            const knownSong =
+                getSongById(songId);
+
             let song =
                 isObject
-                    ? songOrId
-                    : getSongById(songId);
+                    ? normalizeSong(
+                        songOrId,
+                        knownSong ?? {}
+                    )
+                    : knownSong;
 
-            // Récupérer les détails manquants
+            // Récupérer les informations manquantes.
             if (
                 !song ||
                 !extractCover(song) ||
@@ -854,25 +1152,21 @@ export function LibraryProvider({ children }) {
                 }
             }
 
-            if (
-                sessionRef.current !== activeToken
-            ) {
+            if (!isCurrentSession()) {
                 return {
                     success: false,
                     message: 'La session a changé.',
                 };
             }
 
-            // Ajout réel dans MySQL
+            // POST /favorites
             const response = await addFavoriteApi({
                 songId,
                 token,
                 profileId,
             });
 
-            if (
-                sessionRef.current !== activeToken
-            ) {
+            if (!isCurrentSession()) {
                 return {
                     success: false,
                     message: 'La session a changé.',
@@ -883,12 +1177,10 @@ export function LibraryProvider({ children }) {
                 extractFavoriteDate(response) ||
                 new Date().toISOString();
 
-            const normalized = normalizeSong(
-                {
-                    ...(song ?? {}),
-                    id: songId,
-                }
-            );
+            const normalized = normalizeSong({
+                ...(song ?? {}),
+                id: songId,
+            });
 
             updateLibraryByKey(
                 targetLibraryKey,
@@ -933,6 +1225,17 @@ export function LibraryProvider({ children }) {
             };
 
         } catch (error) {
+            if (!isCurrentSession()) {
+                return {
+                    success: false,
+                    message: 'La session a changé.',
+                };
+            }
+
+            if (isUnauthorizedError(error)) {
+                handleSessionExpired?.(token);
+            }
+
             console.warn(
                 'Erreur modification favori :',
                 error
@@ -940,25 +1243,36 @@ export function LibraryProvider({ children }) {
 
             return {
                 success: false,
+
                 message:
-                    'Impossible de modifier le favori. Vérifiez votre connexion.',
+                    error?.message ||
+                    'Impossible de modifier le favori.',
             };
 
         } finally {
-            favoriteOperations.current.delete(
-                operationKey
-            );
+            if (
+                favoriteOperations.current.get(
+                    operationKey
+                ) === operation
+            ) {
+                favoriteOperations.current.delete(
+                    operationKey
+                );
+            }
         }
     };
 
-    // Enrichir les favoris avec le catalogue réel
+    // ======================================
+    // LISTE DES CHANSONS FAVORITES
+    // ======================================
+
     const favoriteSongs = favoriteIds
         .map((songId) => getSongById(songId))
         .filter(Boolean);
 
-    // ==========================================
-    // CREATION DES PLAYLISTS
-    // ==========================================
+    // ======================================
+    // CRÉATION DES PLAYLISTS
+    // ======================================
 
     const createPlaylist = (
         name,
@@ -990,17 +1304,21 @@ export function LibraryProvider({ children }) {
         playlistCounter.current += 1;
 
         const newPlaylist = {
-            id: `local-${Date.now()}-${playlistCounter.current}`,
+            id:
+                `local-${Date.now()}-${playlistCounter.current}`,
 
             name: cleanName,
+
             description: cleanDescription,
 
             image: null,
+
             color: '#6339B8',
 
             songIds: [],
 
             createdAt: now,
+
             updatedAt: now,
         };
 
@@ -1019,9 +1337,9 @@ export function LibraryProvider({ children }) {
         };
     };
 
-    // ==========================================
+    // ======================================
     // RECHERCHER UNE PLAYLIST
-    // ==========================================
+    // ======================================
 
     const getPlaylistById = (playlistId) => {
         return playlists.find(
@@ -1030,9 +1348,9 @@ export function LibraryProvider({ children }) {
         );
     };
 
-    // ==========================================
+    // ======================================
     // SUPPRIMER UNE PLAYLIST
-    // ==========================================
+    // ======================================
 
     const deletePlaylist = (playlistId) => {
         if (
@@ -1073,31 +1391,21 @@ export function LibraryProvider({ children }) {
         };
     };
 
-    // ==========================================
+    // ======================================
     // MODIFIER UNE PLAYLIST
-    // ==========================================
+    // ======================================
 
     const updatePlaylist = (
         playlistId,
-        name,
-        description = ''
+        updates,
+        description
     ) => {
-        const cleanName =
-            String(name ?? '').trim();
-
-        const cleanDescription =
-            String(description ?? '').trim();
-
-        if (!cleanName) {
-            return {
-                success: false,
-                message: 'Le nom est obligatoire.',
-            };
-        }
+        const playlist =
+            getPlaylistById(playlistId);
 
         if (
             libraryKey == null ||
-            !getPlaylistById(playlistId)
+            !playlist
         ) {
             return {
                 success: false,
@@ -1105,36 +1413,95 @@ export function LibraryProvider({ children }) {
             };
         }
 
+        // Compatibilité avec les appels utilisant
+        // un objet ou un nom et une description.
+        const safeUpdates =
+            typeof updates === 'string'
+                ? {
+                    name: updates,
+                    description,
+                }
+                : updates ?? {};
+
+        const cleanName =
+            safeUpdates.name !== undefined
+                ? String(
+                    safeUpdates.name ?? ''
+                ).trim()
+                : playlist.name;
+
+        const cleanDescription =
+            safeUpdates.description !== undefined
+                ? String(
+                    safeUpdates.description ?? ''
+                ).trim()
+                : playlist.description;
+
+        if (!cleanName) {
+            return {
+                success: false,
+                message:
+                    'Le nom de la playlist est obligatoire.',
+            };
+        }
+
         const now = new Date().toISOString();
+
+        const updatedPlaylist = {
+            ...playlist,
+
+            name: cleanName,
+
+            description: cleanDescription,
+
+            image:
+                safeUpdates.image !== undefined
+                    ? safeUpdates.image
+                    : playlist.image,
+
+            color:
+                safeUpdates.color ??
+                playlist.color,
+
+            updatedAt: now,
+        };
 
         updateLibrary((current) => ({
             ...current,
 
             playlists: current.playlists.map(
-                (playlist) =>
-                    sameId(playlist.id, playlistId)
+                (item) =>
+                    sameId(item.id, playlistId)
                         ? {
-                            ...playlist,
+                            ...item,
 
-                            name: cleanName,
+                            name:
+                                updatedPlaylist.name,
 
                             description:
-                                cleanDescription,
+                                updatedPlaylist.description,
+
+                            image:
+                                updatedPlaylist.image,
+
+                            color:
+                                updatedPlaylist.color,
 
                             updatedAt: now,
                         }
-                        : playlist
+                        : item
             ),
         }));
 
         return {
             success: true,
+            playlist: updatedPlaylist,
         };
     };
 
-    // ==========================================
-    // AJOUTER UNE CHANSON A UNE PLAYLIST
-    // ==========================================
+    // ======================================
+    // AJOUTER UNE CHANSON À UNE PLAYLIST
+    // ======================================
 
     const addSongToPlaylist = (
         playlistId,
@@ -1155,7 +1522,8 @@ export function LibraryProvider({ children }) {
         ) {
             return {
                 success: false,
-                message: 'Chanson ou profil invalide.',
+                message:
+                    'Profil ou chanson invalide.',
             };
         }
 
@@ -1171,7 +1539,10 @@ export function LibraryProvider({ children }) {
 
         const song =
             isObject
-                ? normalizeSong(songOrId)
+                ? normalizeSong(
+                    songOrId,
+                    getSongById(songId) ?? {}
+                )
                 : getSongById(songId);
 
         if (!song) {
@@ -1253,9 +1624,9 @@ export function LibraryProvider({ children }) {
         };
     };
 
-    // ==========================================
+    // ======================================
     // RETIRER UNE CHANSON D'UNE PLAYLIST
-    // ==========================================
+    // ======================================
 
     const removeSongFromPlaylist = (
         playlistId,
@@ -1332,9 +1703,9 @@ export function LibraryProvider({ children }) {
         };
     };
 
-    // ==========================================
-    // RECUPERER LES CHANSONS D'UNE PLAYLIST
-    // ==========================================
+    // ======================================
+    // RÉCUPÉRER LES CHANSONS D'UNE PLAYLIST
+    // ======================================
 
     const getPlaylistSongs = (playlistId) => {
         const playlist =
@@ -1349,7 +1720,10 @@ export function LibraryProvider({ children }) {
             .filter(Boolean);
     };
 
-    // Vérifier si une chanson appartient à une playlist
+    // ======================================
+    // VÉRIFIER L'APPARTENANCE À UNE PLAYLIST
+    // ======================================
+
     const isSongInPlaylist = (
         playlistId,
         songId
@@ -1364,13 +1738,13 @@ export function LibraryProvider({ children }) {
         );
     };
 
-    // ==========================================
-    // AJOUTS RECENTS
-    // ==========================================
+    // ======================================
+    // AJOUTS RÉCENTS
+    // ======================================
 
     const recentAdditions = [];
 
-    // Favoris récemment ajoutés
+    // Favoris récemment ajoutés.
     favoriteIds.forEach((songId) => {
         const addedAt =
             favoriteAddedAt[String(songId)];
@@ -1392,7 +1766,7 @@ export function LibraryProvider({ children }) {
         }
     });
 
-    // Chansons récemment ajoutées aux playlists
+    // Chansons récemment ajoutées aux playlists.
     playlists.forEach((playlist) => {
         playlist.songIds.forEach((songId) => {
             const addedAt =
@@ -1424,16 +1798,16 @@ export function LibraryProvider({ children }) {
         });
     });
 
-    // Trier les ajouts du plus récent au plus ancien
+    // Trier du plus récent au plus ancien.
     recentAdditions.sort(
         (first, second) =>
             dateValue(second.addedAt) -
             dateValue(first.addedAt)
     );
 
-    // ==========================================
-    // PLAYLISTS RECENTES
-    // ==========================================
+    // ======================================
+    // PLAYLISTS RÉCENTES
+    // ======================================
 
     const recentPlaylists = [...playlists].sort(
         (first, second) =>
@@ -1447,9 +1821,9 @@ export function LibraryProvider({ children }) {
             )
     );
 
-    // ==========================================
+    // ======================================
     // STATISTIQUES
-    // ==========================================
+    // ======================================
 
     const totalFavorites =
         favoriteIds.length;
@@ -1457,9 +1831,8 @@ export function LibraryProvider({ children }) {
     const totalPlaylists =
         playlists.length;
 
-    // Nombre total de chansons dans les playlists
-    // Une chanson dans plusieurs playlists compte
-    // plusieurs fois.
+    // Une chanson présente dans plusieurs
+    // playlists est comptée plusieurs fois.
     const totalSongsInPlaylists =
         playlists.reduce(
             (total, playlist) =>
@@ -1468,6 +1841,7 @@ export function LibraryProvider({ children }) {
         );
 
     // Nombre de chansons distinctes
+    // présentes dans les playlists.
     const totalUniqueSongs = new Set(
         playlists.flatMap(
             (playlist) =>
@@ -1475,18 +1849,33 @@ export function LibraryProvider({ children }) {
         )
     ).size;
 
-    // ==========================================
-    // PROVIDER
-    // ==========================================
+    // ======================================
+    // VALEURS EXPOSÉES PAR LE CONTEXTE
+    // ======================================
 
     return (
         <LibraryContext.Provider
             value={{
-                // Catalogue réel
+                // Catalogue musical
                 catalogSongs,
                 catalogLoading,
                 catalogError,
+                catalogLoaded,
+                catalogRefreshing,
 
+                // Actualisation du catalogue
+                refreshCatalog,
+
+                // Recherche et filtrage
+                searchSongs,
+                getSongsByCategory,
+                getSongsByArtist,
+
+                // Artistes et catégories
+                catalogArtists,
+                catalogCategories,
+
+                // Informations des chansons
                 getSongById,
                 registerSong,
 
@@ -1496,6 +1885,7 @@ export function LibraryProvider({ children }) {
                 isFavorite,
                 toggleFavorite,
 
+                // États des favoris
                 favoritesLoading,
                 favoritesError,
                 refreshFavorites,
@@ -1534,7 +1924,7 @@ export function LibraryProvider({ children }) {
 }
 
 // ==========================================
-// HOOK PERSONNALISE
+// HOOK PERSONNALISÉ
 // ==========================================
 
 export function useLibrary() {
@@ -1542,7 +1932,7 @@ export function useLibrary() {
 
     if (!context) {
         throw new Error(
-            'useLibrary doit être utilisé dans LibraryProvider'
+            'useLibrary doit être utilisé dans LibraryProvider.'
         );
     }
 
