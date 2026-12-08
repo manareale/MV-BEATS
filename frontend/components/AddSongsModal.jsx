@@ -10,6 +10,7 @@ import {
   FlatList,
   Modal,
   StyleSheet,
+  Alert,
 } from 'react-native';
 
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -74,19 +75,25 @@ export default function AddSongsModal({
   };
 
   // Ajouter une chanson
-  const handleAddSong = (songId) => {
 
-    // Empêcher les doublons
+  const handleAddSong = async (songId) => {
     if (isSongInPlaylist(playlistId, songId)) {
       return;
     }
 
-    addSongToPlaylist(
+    const result = await addSongToPlaylist(
       playlistId,
       songId
     );
 
+    if (!result.success) {
+      Alert.alert(
+        'Erreur',
+        result.message || 'Impossible d’ajouter la chanson.'
+      );
+    }
   };
+
 
   // Afficher une chanson du catalogue
   const renderSong = ({ item: song }) => {

@@ -48,7 +48,7 @@ export default function CreatePlaylistScreen() {
   };
 
   // Création de la playlist
-  const handleCreate = () => {
+  const handleCreate = async () => {
 
     // Réinitialiser les erreurs
     setError('');
@@ -91,7 +91,7 @@ export default function CreatePlaylistScreen() {
     }
 
     // Enregistrer dans LibraryContext
-    const result = createPlaylist(
+    const result = await createPlaylist(
       cleanName,
       cleanDescription
     );
