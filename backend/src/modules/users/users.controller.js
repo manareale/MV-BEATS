@@ -1,4 +1,4 @@
-import * as usersService from '../services/users.service.js';
+import * as usersService from './users.service.js';
 
 export async function getUsers(req, res, next) {
   try { res.json(await usersService.listUsers()); } catch (e) { next(e); }

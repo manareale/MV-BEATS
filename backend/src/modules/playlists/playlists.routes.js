@@ -1,6 +1,6 @@
 import { Router } from 'express';
-import { requireAuth } from '../middleware/auth.js';
-import { requireProfile } from '../middleware/profile.js';
+import { requireAuth } from '../../middleware/auth.js';
+import { requireProfile } from '../../middleware/profile.js';
 import {
   getPlaylists,
   getPlaylist,
@@ -9,7 +9,7 @@ import {
   deletePlaylist,
   addSong,
   removeSong,
-} from '../controllers/playlists.controller.js';
+} from './playlists.controller.js';
 
 const router = Router();
 

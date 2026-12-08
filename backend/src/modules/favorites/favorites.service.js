@@ -1,4 +1,4 @@
-import pool from '../config/database.js';
+import pool from '../../config/database.js';
 
 export async function listFavorites(profileId, lastSync) {
   let sql = `SELECT f.id, f.song_id AS songId, f.is_deleted AS isDeleted, f.created_at AS createdAt,
