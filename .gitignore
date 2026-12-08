@@ -4,3 +4,78 @@ node_modules/
 dist/
 *.apk
 .DS_Store
+# ==========================================
+# DEPENDANCES NODE.JS
+# ==========================================
+
+node_modules/
+
+# ==========================================
+# VARIABLES D'ENVIRONNEMENT
+# ==========================================
+
+.env
+.env.*
+
+# Conserver les exemples de configuration
+!.env.example
+!.env.*.example
+
+# ==========================================
+# FICHIERS GENERES
+# ==========================================
+
+dist/
+build/
+coverage/
+web-build/
+*.tsbuildinfo
+
+# ==========================================
+# EXPO ET REACT NATIVE
+# ==========================================
+
+.expo/
+expo-env.d.ts
+.metro-health-check*
+.kotlin/
+
+/frontend/android/
+/frontend/ios/
+
+# ==========================================
+# LOGS
+# ==========================================
+
+*.log
+npm-debug.*
+yarn-debug.*
+yarn-error.*
+
+# ==========================================
+# CERTIFICATS ET CLES PRIVEES
+# ==========================================
+
+*.pem
+*.key
+*.jks
+*.p8
+*.p12
+*.mobileprovision
+
+# ==========================================
+# SYSTEME D'EXPLOITATION
+# ==========================================
+
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# ==========================================
+# FICHIERS TEMPORAIRES
+# ==========================================
+
+*.orig
+*.orig.*
+*.tmp
+*.swp

@@ -1,16 +1,17 @@
-
-import { useState } from 'react';
+import { useState, useRef, useMemo } from 'react';
 
 import {
-  View,
-  Text,
-  TextInput,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  KeyboardAvoidingView,
-  Platform,
-  Alert,
+    View,
+    Text,
+    TextInput,
+    Pressable,
+    ScrollView,
+    StyleSheet,
+    KeyboardAvoidingView,
+    Keyboard,
+    Platform,
+    ActivityIndicator,
+    Alert,
 } from 'react-native';
 
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -21,445 +22,771 @@ import { useRouter } from 'expo-router';
 import { useTheme } from '../contexts/ThemeContext';
 import { useLibrary } from '../contexts/LibraryContext';
 
+// Composants
+import AnimatedFeedback from '../components/AnimatedFeedback';
+
+// ==========================================
+// ECRAN DE CREATION DE PLAYLIST
+// ==========================================
+
 export default function CreatePlaylistScreen() {
+    const router = useRouter();
 
-  const router = useRouter();
+    const { colors } = useTheme();
 
-  const { colors } = useTheme();
+    const {
+        createPlaylist,
+        refreshLibrary,
+    } = useLibrary();
 
-  const { createPlaylist } = useLibrary();
-
-  const styles = createStyles(colors);
-
-  // États du formulaire
-  const [name, setName] = useState('');
-  const [description, setDescription] = useState('');
-  const [error, setError] = useState('');
-
-  // Retour à la page précédente
-  const handleBack = () => {
-
-    if (router.canGoBack()) {
-      router.back();
-    } else {
-      router.replace('/playlists');
-    }
-
-  };
-
-  // Création de la playlist
-  const handleCreate = async () => {
-
-    // Réinitialiser les erreurs
-    setError('');
-
-    // Nettoyer les champs
-    const cleanName = name.trim();
-    const cleanDescription = description.trim();
-
-    // Validation du nom
-    if (!cleanName) {
-
-      setError(
-        'Le nom de la playlist est obligatoire.'
-      );
-
-      return;
-
-    }
-
-    // Validation de la longueur du nom
-    if (cleanName.length > 50) {
-
-      setError(
-        'Le nom ne doit pas dépasser 50 caractères.'
-      );
-
-      return;
-
-    }
-
-    // Validation de la description
-    if (cleanDescription.length > 200) {
-
-      setError(
-        'La description ne doit pas dépasser 200 caractères.'
-      );
-
-      return;
-
-    }
-
-    // Enregistrer dans LibraryContext
-    const result = await createPlaylist(
-      cleanName,
-      cleanDescription
+    const styles = useMemo(
+        () => createStyles(colors),
+        [colors]
     );
 
-    // Vérifier le résultat
-    if (!result.success) {
+    // ==========================================
+    // ETATS DU FORMULAIRE
+    // ==========================================
 
-      setError(
-        result.message ||
-        'Impossible de créer la playlist.'
-      );
+    const [name, setName] = useState('');
 
-      return;
+    const [description, setDescription] =
+        useState('');
 
-    }
+    const [error, setError] = useState('');
 
-    // Confirmation de création
-    Alert.alert(
-      'Playlist créée',
-      `La playlist "${cleanName}" a été créée avec succès.`,
-      [
-        {
-          text: 'OK',
-          onPress: handleBack,
-        },
-      ],
-      {
-        cancelable: false,
-      }
-    );
+    const [isCreating, setIsCreating] =
+        useState(false);
 
-  };
+    // Protection immediate contre les doubles clics
+    const creatingRef = useRef(false);
 
-  return (
-    <SafeAreaView style={styles.container}>
+    const createdRef = useRef(false);
 
-      <KeyboardAvoidingView
-        style={styles.keyboardContainer}
-        behavior={
-          Platform.OS === 'ios'
-            ? 'padding'
-            : undefined
+    // ==========================================
+    // CONFIRMATION ANIMEE
+    // ==========================================
+
+    const [successVisible, setSuccessVisible] =
+        useState(false);
+
+    const [createdPlaylistName, setCreatedPlaylistName] =
+        useState('');
+
+    const [createdPlaylistId, setCreatedPlaylistId] =
+        useState(null);
+
+    const [creationWarning, setCreationWarning] =
+        useState(null);
+
+    const formDisabled =
+        isCreating || successVisible;
+
+    // ==========================================
+    // RETOUR A LA PAGE PRECEDENTE
+    // ==========================================
+
+    const handleBack = () => {
+        if (creatingRef.current) {
+            return;
         }
-      >
 
-        {/* En-tête */}
-        <View style={styles.header}>
+        Keyboard.dismiss();
 
-          <Pressable
-            style={styles.backButton}
-            onPress={handleBack}
-            accessibilityRole="button"
-            accessibilityLabel="Retour"
-          >
+        if (router.canGoBack()) {
+            router.back();
+        } else {
+            router.replace('/playlists');
+        }
+    };
 
-            <Ionicons
-              name="arrow-back"
-              size={26}
-              color={colors.text}
-            />
+    // ==========================================
+    // MODIFICATION DES CHAMPS
+    // ==========================================
 
-          </Pressable>
+    const handleNameChange = (value) => {
+        setName(value);
+        setError('');
+    };
 
-          <Text style={styles.headerTitle}>
-            Créer une playlist
-          </Text>
+    const handleDescriptionChange = (value) => {
+        setDescription(value);
+        setError('');
+    };
 
-        </View>
+    // ==========================================
+    // CREATION ASYNCHRONE DE LA PLAYLIST
+    // ==========================================
 
-        <ScrollView
-          contentContainerStyle={styles.content}
-          keyboardShouldPersistTaps="handled"
-          showsVerticalScrollIndicator={false}
-        >
+    const handleCreate = async () => {
+        // Empêcher plusieurs créations simultanées
+        if (
+            creatingRef.current ||
+            createdRef.current ||
+            successVisible
+        ) {
+            return;
+        }
 
-          {/* Pochette temporaire */}
-          <View style={styles.cover}>
+        setError('');
+        setCreationWarning(null);
 
-            <Ionicons
-              name="musical-notes"
-              size={75}
-              color="#FFFFFF"
-            />
+        const cleanName = name.trim();
 
-          </View>
+        const cleanDescription =
+            description.trim();
 
-          <Text style={styles.title}>
-            Nouvelle playlist
-          </Text>
+        // Validation du nom
+        if (!cleanName) {
+            setError(
+                'Le nom de la playlist est obligatoire.'
+            );
 
-          <Text style={styles.subtitle}>
-            Créez votre propre univers musical.
-          </Text>
+            return;
+        }
 
-          {/* Formulaire */}
-          <View style={styles.form}>
+        if (cleanName.length > 50) {
+            setError(
+                'Le nom ne doit pas dépasser 50 caractères.'
+            );
 
-            {/* Nom de la playlist */}
-            <Text style={styles.label}>
-              Nom de la playlist *
-            </Text>
+            return;
+        }
 
-            <TextInput
-              style={[
-                styles.input,
-                error && !name.trim()
-                  ? styles.inputError
-                  : null,
-              ]}
-              value={name}
-              onChangeText={(value) => {
-                setName(value);
-                setError('');
-              }}
-              placeholder="Ex. Summer Vibes"
-              placeholderTextColor={
-                colors.textSecondary
-              }
-              maxLength={50}
-              autoCapitalize="sentences"
-              accessibilityLabel="Nom de la playlist"
-            />
+        // Validation de la description
+        if (cleanDescription.length > 200) {
+            setError(
+                'La description ne doit pas dépasser 200 caractères.'
+            );
 
-            <Text style={styles.characterCount}>
-              {name.length}/50
-            </Text>
+            return;
+        }
 
-            {/* Description */}
-            <Text style={styles.label}>
-              Description (facultative)
-            </Text>
+        // Verrouiller le formulaire
+        creatingRef.current = true;
 
-            <TextInput
-              style={[
-                styles.input,
-                styles.descriptionInput,
-              ]}
-              value={description}
-              onChangeText={(value) => {
-                setDescription(value);
-                setError('');
-              }}
-              placeholder="Décrivez votre playlist..."
-              placeholderTextColor={
-                colors.textSecondary
-              }
-              multiline
-              numberOfLines={4}
-              maxLength={200}
-              textAlignVertical="top"
-              accessibilityLabel="Description de la playlist"
-            />
+        setIsCreating(true);
 
-            <Text style={styles.characterCount}>
-              {description.length}/200
-            </Text>
+        Keyboard.dismiss();
 
-            {/* Message d'erreur */}
-            {error !== '' && (
+        try {
+            // Enregistrement dans SQLite
+            // via LibraryContext
 
-              <View
-                style={styles.errorContainer}
-                accessibilityLiveRegion="polite"
-              >
+            const result = await createPlaylist(
+                cleanName,
+                cleanDescription
+            );
 
-                <Ionicons
-                  name="alert-circle-outline"
-                  size={20}
-                  color={colors.error}
-                />
+            // Vérification du résultat
+            if (!result?.success) {
+                setError(
+                    result?.message ||
+                    'Impossible de créer la playlist.'
+                );
 
-                <Text style={styles.errorText}>
-                  {error}
+                return;
+            }
+
+            // La playlist est enregistrée localement.
+            // Empêcher une nouvelle création.
+
+            createdRef.current = true;
+
+            // Récupérer l'identifiant local SQLite
+
+            const localId =
+                result.playlist?.localId ??
+                result.playlist?.id ??
+                result.playlistId ??
+                null;
+
+            setCreatedPlaylistId(
+                localId != null
+                    ? String(localId)
+                    : null
+            );
+
+            setCreatedPlaylistName(
+                result.playlist?.name ||
+                cleanName
+            );
+
+            // Une écriture SQLite peut réussir
+            // même si le rechargement React échoue.
+
+            setCreationWarning(
+                result.warning ?? null
+            );
+
+            // Afficher la confirmation animée
+
+            setSuccessVisible(true);
+
+        } catch (exception) {
+            console.warn(
+                '[CreatePlaylist] Erreur :',
+                exception
+            );
+
+            setError(
+                exception?.message ||
+                'Une erreur est survenue pendant la création.'
+            );
+
+        } finally {
+            creatingRef.current = false;
+
+            setIsCreating(false);
+        }
+    };
+
+    // ==========================================
+    // OUVERTURE DE LA PLAYLIST CREEE
+    // ==========================================
+
+    const navigateToPlaylist = () => {
+        if (createdPlaylistId != null) {
+            router.replace({
+                pathname: '/playlist/[id]',
+                params: {
+                    id: createdPlaylistId,
+                },
+            });
+
+            return;
+        }
+
+        router.replace('/playlists');
+    };
+
+    // ==========================================
+    // FERMETURE DE LA CONFIRMATION
+    // ==========================================
+
+    const handleCloseSuccess = async () => {
+        if (creatingRef.current) {
+            return;
+        }
+
+        creatingRef.current = true;
+
+        try {
+            // Réessayer la lecture SQLite si
+            // le premier rechargement a échoué.
+
+            if (creationWarning) {
+                const refreshed =
+                    await refreshLibrary();
+
+                if (!refreshed) {
+                    Alert.alert(
+                        'Playlist enregistrée',
+                        'La playlist a été enregistrée localement, mais la bibliothèque doit être actualisée.',
+                        [
+                            {
+                                text: 'OK',
+                                onPress: () => {
+                                    setSuccessVisible(false);
+
+                                    router.replace(
+                                        '/playlists'
+                                    );
+                                },
+                            },
+                        ],
+                        {
+                            cancelable: false,
+                        }
+                    );
+
+                    return;
+                }
+            }
+
+            setSuccessVisible(false);
+
+            navigateToPlaylist();
+
+        } catch (exception) {
+            console.warn(
+                '[CreatePlaylist] Actualisation :',
+                exception
+            );
+
+            setSuccessVisible(false);
+
+            router.replace('/playlists');
+
+        } finally {
+            creatingRef.current = false;
+        }
+    };
+
+    // ==========================================
+    // INTERFACE PRINCIPALE
+    // ==========================================
+
+    return (
+        <SafeAreaView style={styles.container}>
+
+            {/* En-tête */}
+
+            <View style={styles.header}>
+
+                <Pressable
+                    style={[
+                        styles.headerButton,
+                        formDisabled &&
+                            styles.disabledButton,
+                    ]}
+                    onPress={handleBack}
+                    disabled={formDisabled}
+                    accessibilityRole="button"
+                    accessibilityLabel="Retour"
+                    accessibilityState={{
+                        disabled: formDisabled,
+                    }}
+                >
+                    <Ionicons
+                        name="arrow-back"
+                        size={26}
+                        color={colors.text}
+                    />
+                </Pressable>
+
+                <Text style={styles.headerTitle}>
+                    Nouvelle playlist
                 </Text>
 
-              </View>
+                <View style={styles.headerButton} />
 
-            )}
+            </View>
 
-            {/* Bouton de création */}
-            <Pressable
-              style={({ pressed }) => [
-                styles.createButton,
-                {
-                  opacity: pressed ? 0.7 : 1,
-                },
-              ]}
-              onPress={handleCreate}
-              accessibilityRole="button"
-              accessibilityLabel="Créer la playlist"
+            <KeyboardAvoidingView
+                style={styles.keyboardContainer}
+                behavior={
+                    Platform.OS === 'ios'
+                        ? 'padding'
+                        : undefined
+                }
             >
 
-              <Ionicons
-                name="checkmark"
-                size={24}
-                color={colors.background}
-              />
+                <ScrollView
+                    contentContainerStyle={styles.content}
+                    keyboardShouldPersistTaps="handled"
+                    showsVerticalScrollIndicator={false}
+                >
 
-              <Text style={styles.createButtonText}>
-                Créer la playlist
-              </Text>
+                    {/* Pochette temporaire */}
 
-            </Pressable>
+                    <View style={styles.cover}>
 
-            {/* Bouton Annuler */}
-            <Pressable
-              style={styles.cancelButton}
-              onPress={handleBack}
-              accessibilityRole="button"
-            >
+                        <Ionicons
+                            name="musical-notes"
+                            size={65}
+                            color="#FFFFFF"
+                        />
 
-              <Text style={styles.cancelButtonText}>
-                Annuler
-              </Text>
+                    </View>
 
-            </Pressable>
+                    <Text style={styles.title}>
+                        Crée ta playlist
+                    </Text>
 
-          </View>
+                    <Text style={styles.subtitle}>
+                        Regroupe tes chansons préférées
+                        dans une collection personnalisée.
+                    </Text>
 
-        </ScrollView>
+                    {/* Nom de la playlist */}
 
-      </KeyboardAvoidingView>
+                    <Text style={styles.label}>
+                        Nom de la playlist *
+                    </Text>
 
-    </SafeAreaView>
-  );
+                    <TextInput
+                        style={[
+                            styles.input,
+
+                            error && !name.trim()
+                                ? styles.inputError
+                                : null,
+
+                            formDisabled
+                                ? styles.disabledInput
+                                : null,
+                        ]}
+                        placeholder="Ex. Chill Music"
+                        placeholderTextColor={
+                            colors.textSecondary
+                        }
+                        value={name}
+                        onChangeText={handleNameChange}
+                        maxLength={50}
+                        editable={!formDisabled}
+                        autoCapitalize="sentences"
+                        accessibilityLabel="Nom de la playlist"
+                    />
+
+                    <Text style={styles.counter}>
+                        {name.length}/50
+                    </Text>
+
+                    {/* Description */}
+
+                    <Text style={styles.label}>
+                        Description (facultative)
+                    </Text>
+
+                    <TextInput
+                        style={[
+                            styles.input,
+                            styles.descriptionInput,
+
+                            formDisabled
+                                ? styles.disabledInput
+                                : null,
+                        ]}
+                        placeholder="Décris ta playlist..."
+                        placeholderTextColor={
+                            colors.textSecondary
+                        }
+                        value={description}
+                        onChangeText={
+                            handleDescriptionChange
+                        }
+                        maxLength={200}
+                        multiline
+                        numberOfLines={4}
+                        textAlignVertical="top"
+                        editable={!formDisabled}
+                        accessibilityLabel="Description de la playlist"
+                    />
+
+                    <Text style={styles.counter}>
+                        {description.length}/200
+                    </Text>
+
+                    {/* Message d'erreur */}
+
+                    {error !== '' && (
+
+                        <View
+                            style={styles.errorContainer}
+                            accessibilityLiveRegion="polite"
+                        >
+
+                            <Ionicons
+                                name="alert-circle-outline"
+                                size={22}
+                                color={colors.error}
+                            />
+
+                            <Text style={styles.errorText}>
+                                {error}
+                            </Text>
+
+                        </View>
+
+                    )}
+
+                    {/* Information sur le stockage local */}
+
+                    <View style={styles.infoContainer}>
+
+                        <Ionicons
+                            name="cloud-offline-outline"
+                            size={22}
+                            color={colors.textSecondary}
+                        />
+
+                        <Text style={styles.infoText}>
+                            Tu peux créer une playlist même
+                            sans connexion Internet.
+                        </Text>
+
+                    </View>
+
+                    {/* Bouton de création */}
+
+                    <Pressable
+                        style={({ pressed }) => [
+                            styles.createButton,
+                            {
+                                opacity: formDisabled
+                                    ? 0.5
+                                    : pressed
+                                        ? 0.7
+                                        : 1,
+                            },
+                        ]}
+                        onPress={handleCreate}
+                        disabled={formDisabled}
+                        accessibilityRole="button"
+                        accessibilityLabel="Créer la playlist"
+                        accessibilityState={{
+                            disabled: formDisabled,
+                            busy: isCreating,
+                        }}
+                    >
+
+                        {isCreating ? (
+
+                            <ActivityIndicator
+                                size="small"
+                                color={colors.background}
+                            />
+
+                        ) : (
+
+                            <Ionicons
+                                name="add-circle-outline"
+                                size={24}
+                                color={colors.background}
+                            />
+
+                        )}
+
+                        <Text style={styles.createButtonText}>
+                            {isCreating
+                                ? 'Création en cours...'
+                                : 'Créer la playlist'}
+                        </Text>
+
+                    </Pressable>
+
+                    {/* Bouton Annuler */}
+
+                    <Pressable
+                        style={[
+                            styles.cancelButton,
+                            formDisabled &&
+                                styles.disabledButton,
+                        ]}
+                        onPress={handleBack}
+                        disabled={formDisabled}
+                        accessibilityRole="button"
+                        accessibilityState={{
+                            disabled: formDisabled,
+                        }}
+                    >
+
+                        <Text style={styles.cancelButtonText}>
+                            Annuler
+                        </Text>
+
+                    </Pressable>
+
+                </ScrollView>
+
+            </KeyboardAvoidingView>
+
+            {/* Confirmation animée */}
+
+            <AnimatedFeedback
+                visible={successVisible}
+                title="Playlist créée !"
+                message={
+                    `La playlist "${createdPlaylistName}" ` +
+                    'a été enregistrée sur ton appareil.' +
+                    (
+                        creationWarning
+                            ? `\n\n${creationWarning}`
+                            : ''
+                    )
+                }
+                buttonText="Voir ma playlist"
+                onClose={handleCloseSuccess}
+            />
+
+        </SafeAreaView>
+    );
 }
 
-// Styles dynamiques
+// ==========================================
+// STYLES DYNAMIQUES
+// ==========================================
+
 const createStyles = (colors) =>
-  StyleSheet.create({
+    StyleSheet.create({
 
-    container: {
-      flex: 1,
-      backgroundColor: colors.background,
-    },
+        container: {
+            flex: 1,
+            backgroundColor: colors.background,
+        },
 
-    keyboardContainer: {
-      flex: 1,
-    },
+        // En-tête
 
-    header: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      paddingHorizontal: 16,
-      paddingVertical: 10,
-      gap: 12,
-    },
+        header: {
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            paddingHorizontal: 15,
+            paddingVertical: 10,
+        },
 
-    backButton: {
-      width: 44,
-      height: 44,
-      alignItems: 'center',
-      justifyContent: 'center',
-    },
+        headerButton: {
+            width: 44,
+            height: 44,
+            alignItems: 'center',
+            justifyContent: 'center',
+        },
 
-    headerTitle: {
-      color: colors.text,
-      fontSize: 20,
-      fontWeight: '600',
-    },
+        headerTitle: {
+            flex: 1,
+            color: colors.text,
+            fontSize: 19,
+            fontWeight: '600',
+            textAlign: 'center',
+        },
 
-    content: {
-      padding: 24,
-      paddingBottom: 35,
-    },
+        keyboardContainer: {
+            flex: 1,
+        },
 
-    cover: {
-      width: 160,
-      height: 160,
-      backgroundColor: '#6339B8',
-      borderRadius: 16,
-      alignItems: 'center',
-      justifyContent: 'center',
-      alignSelf: 'center',
-      marginBottom: 25,
-    },
+        content: {
+            padding: 20,
+            paddingBottom: 40,
+        },
 
-    title: {
-      color: colors.text,
-      fontSize: 28,
-      fontWeight: 'bold',
-    },
+        // Pochette
 
-    subtitle: {
-      color: colors.textSecondary,
-      fontSize: 15,
-      marginTop: 8,
-    },
+        cover: {
+            width: 140,
+            height: 140,
+            borderRadius: 20,
+            backgroundColor: '#6339B8',
+            alignItems: 'center',
+            justifyContent: 'center',
+            alignSelf: 'center',
+            marginBottom: 25,
+        },
 
-    form: {
-      marginTop: 30,
-    },
+        title: {
+            color: colors.text,
+            fontSize: 26,
+            fontWeight: 'bold',
+            textAlign: 'center',
+        },
 
-    label: {
-      color: colors.text,
-      fontSize: 15,
-      fontWeight: '600',
-      marginBottom: 10,
-    },
+        subtitle: {
+            color: colors.textSecondary,
+            fontSize: 15,
+            lineHeight: 22,
+            textAlign: 'center',
+            marginTop: 10,
+            marginBottom: 30,
+        },
 
-    input: {
-      backgroundColor: colors.surface,
-      color: colors.text,
-      borderWidth: 1,
-      borderColor: colors.border,
-      borderRadius: 12,
-      padding: 15,
-      fontSize: 16,
-      minHeight: 54,
-    },
+        // Formulaire
 
-    inputError: {
-      borderColor: colors.error,
-    },
+        label: {
+            color: colors.text,
+            fontSize: 15,
+            fontWeight: '600',
+            marginBottom: 10,
+        },
 
-    descriptionInput: {
-      minHeight: 120,
-    },
+        input: {
+            backgroundColor: colors.surface,
+            borderWidth: 1,
+            borderColor: colors.border,
+            borderRadius: 12,
+            padding: 15,
+            fontSize: 16,
+            color: colors.text,
+            minHeight: 54,
+        },
 
-    characterCount: {
-      color: colors.textSecondary,
-      fontSize: 12,
-      textAlign: 'right',
-      marginTop: 6,
-      marginBottom: 20,
-    },
+        inputError: {
+            borderColor: colors.error,
+        },
 
-    errorContainer: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 8,
-      marginBottom: 15,
-    },
+        disabledInput: {
+            opacity: 0.6,
+        },
 
-    errorText: {
-      flex: 1,
-      color: colors.error,
-      fontSize: 14,
-    },
+        descriptionInput: {
+            minHeight: 110,
+        },
 
-    createButton: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'center',
-      backgroundColor: colors.primary,
-      borderRadius: 30,
-      paddingVertical: 17,
-      gap: 10,
-      marginTop: 10,
-    },
+        counter: {
+            color: colors.textSecondary,
+            fontSize: 12,
+            textAlign: 'right',
+            marginTop: 6,
+            marginBottom: 20,
+        },
 
-    createButtonText: {
-      color: colors.background,
-      fontSize: 17,
-      fontWeight: 'bold',
-    },
+        // Erreurs
 
-    cancelButton: {
-      alignItems: 'center',
-      justifyContent: 'center',
-      padding: 16,
-      marginTop: 10,
-    },
+        errorContainer: {
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 8,
+            marginBottom: 20,
+        },
 
-    cancelButtonText: {
-      color: colors.textSecondary,
-      fontSize: 15,
-      fontWeight: '600',
-    },
+        errorText: {
+            flex: 1,
+            color: colors.error,
+            fontSize: 14,
+        },
 
-  });
+        // Information offline
+
+        infoContainer: {
+            flexDirection: 'row',
+            alignItems: 'center',
+            backgroundColor: colors.surface,
+            borderWidth: 1,
+            borderColor: colors.border,
+            borderRadius: 12,
+            padding: 12,
+            marginBottom: 15,
+            gap: 10,
+        },
+
+        infoText: {
+            flex: 1,
+            color: colors.textSecondary,
+            fontSize: 13,
+            lineHeight: 19,
+        },
+
+        // Boutons
+
+        createButton: {
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'center',
+            backgroundColor: colors.primary,
+            borderRadius: 30,
+            paddingVertical: 16,
+            gap: 10,
+            marginTop: 10,
+        },
+
+        createButtonText: {
+            color: colors.background,
+            fontSize: 16,
+            fontWeight: 'bold',
+        },
+
+        cancelButton: {
+            alignItems: 'center',
+            paddingVertical: 18,
+        },
+
+        cancelButtonText: {
+            color: colors.textSecondary,
+            fontSize: 15,
+            fontWeight: '600',
+        },
+
+        disabledButton: {
+            opacity: 0.5,
+        },
+
+    });

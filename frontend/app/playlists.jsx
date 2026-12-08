@@ -16,6 +16,9 @@ import { useRouter } from 'expo-router';
 import { useTheme } from '../contexts/ThemeContext';
 import { useLibrary } from '../contexts/LibraryContext';
 
+// Composant réutilisable
+import EmptyState from '../components/EmptyState';
+
 export default function PlaylistsScreen() {
 
     const router = useRouter();
@@ -42,7 +45,6 @@ export default function PlaylistsScreen() {
     };
 
     // Création d'une playlist
-    // Navigation temporaire jusqu'à l'étape 19.8
     const handleCreatePlaylist = () => {
 
         router.push('/creer-playlist');
@@ -50,7 +52,6 @@ export default function PlaylistsScreen() {
     };
 
     // Consultation d'une playlist
-    // Navigation temporaire jusqu'à l'étape 19.9
     const handlePlaylistPress = (playlist) => {
 
         router.push({
@@ -61,6 +62,7 @@ export default function PlaylistsScreen() {
         });
 
     };
+
     return (
         <SafeAreaView style={styles.container}>
 
@@ -121,10 +123,13 @@ export default function PlaylistsScreen() {
 
                 {/* Nombre de playlists */}
                 <Text style={styles.playlistCount}>
+
                     {totalPlaylists}{' '}
-                    {totalPlaylists === 1
+
+                    {totalPlaylists <= 1
                         ? 'playlist'
                         : 'playlists'}
+
                 </Text>
 
                 {/* Bouton de création */}
@@ -234,10 +239,13 @@ export default function PlaylistsScreen() {
                                     </Text>
 
                                     <Text style={styles.songCount}>
+
                                         {playlist.songIds.length}{' '}
-                                        {playlist.songIds.length === 1
+
+                                        {playlist.songIds.length <= 1
                                             ? 'chanson'
                                             : 'chansons'}
+
                                     </Text>
 
                                 </View>
@@ -257,37 +265,14 @@ export default function PlaylistsScreen() {
 
                 ) : (
 
-                    /* État vide */
-                    <View style={styles.emptyContainer}>
-
-                        <Ionicons
-                            name="musical-notes-outline"
-                            size={75}
-                            color={colors.textSecondary}
-                        />
-
-                        <Text style={styles.emptyTitle}>
-                            Aucune playlist
-                        </Text>
-
-                        <Text style={styles.emptyText}>
-                            Créez votre première playlist pour
-                            organiser votre musique.
-                        </Text>
-
-                        <Pressable
-                            style={styles.emptyButton}
-                            onPress={handleCreatePlaylist}
-                            accessibilityRole="button"
-                        >
-
-                            <Text style={styles.emptyButtonText}>
-                                Créer ma première playlist
-                            </Text>
-
-                        </Pressable>
-
-                    </View>
+                    // Composant réutilisable pour l'état vide
+                    <EmptyState
+                        icon="musical-notes-outline"
+                        title="Aucune playlist"
+                        message="Créez votre première playlist pour organiser votre musique."
+                        buttonText="Créer ma première playlist"
+                        onPress={handleCreatePlaylist}
+                    />
 
                 )}
 
@@ -297,7 +282,10 @@ export default function PlaylistsScreen() {
     );
 }
 
-// Styles dynamiques
+// ==========================================
+// STYLES DYNAMIQUES
+// ==========================================
+
 const createStyles = (colors) =>
     StyleSheet.create({
 
@@ -306,6 +294,7 @@ const createStyles = (colors) =>
             backgroundColor: colors.background,
         },
 
+        // En-tête
         header: {
             flexDirection: 'row',
             alignItems: 'center',
@@ -328,6 +317,7 @@ const createStyles = (colors) =>
             fontWeight: '600',
         },
 
+        // Contenu
         content: {
             padding: 20,
             paddingBottom: 35,
@@ -353,6 +343,7 @@ const createStyles = (colors) =>
             marginBottom: 15,
         },
 
+        // Carte de création
         createCard: {
             flexDirection: 'row',
             alignItems: 'center',
@@ -379,6 +370,7 @@ const createStyles = (colors) =>
             fontWeight: '600',
         },
 
+        // Liste des playlists
         playlistList: {
             gap: 12,
         },
@@ -392,6 +384,7 @@ const createStyles = (colors) =>
             gap: 12,
         },
 
+        // Pochette
         playlistImage: {
             width: 65,
             height: 65,
@@ -406,6 +399,7 @@ const createStyles = (colors) =>
             justifyContent: 'center',
         },
 
+        // Informations de la playlist
         playlistInfo: {
             flex: 1,
         },
@@ -426,41 +420,6 @@ const createStyles = (colors) =>
             color: colors.textSecondary,
             fontSize: 12,
             marginTop: 5,
-        },
-
-        emptyContainer: {
-            alignItems: 'center',
-            paddingVertical: 45,
-            paddingHorizontal: 15,
-            gap: 15,
-        },
-
-        emptyTitle: {
-            color: colors.text,
-            fontSize: 22,
-            fontWeight: 'bold',
-        },
-
-        emptyText: {
-            color: colors.textSecondary,
-            fontSize: 15,
-            textAlign: 'center',
-            lineHeight: 22,
-        },
-
-        emptyButton: {
-            backgroundColor: colors.primary,
-            paddingHorizontal: 20,
-            paddingVertical: 14,
-            borderRadius: 25,
-            marginTop: 10,
-        },
-
-        emptyButtonText: {
-            color: colors.background,
-            fontSize: 15,
-            fontWeight: 'bold',
-            textAlign: 'center',
         },
 
     });

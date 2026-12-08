@@ -1,3 +1,4 @@
+import { useState, useRef } from 'react';
 
 import {
     View,
@@ -7,13 +8,55 @@ import {
     FlatList,
     Modal,
     StyleSheet,
+    ActivityIndicator,
+    Alert,
 } from 'react-native';
 
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 
+// Contextes
 import { useTheme } from '../contexts/ThemeContext';
 import { useLibrary } from '../contexts/LibraryContext';
+
+// ==========================================
+// FONCTIONS UTILITAIRES
+// ==========================================
+
+const getCoverUri = (song) => {
+    return [
+        song?.coverUri,
+        song?.cover_uri,
+        song?.cover,
+        song?.coverUrl,
+        song?.cover_url,
+        song?.image,
+        song?.imageUri,
+        song?.image_uri,
+        song?.image_url,
+    ].find(
+        (value) =>
+            typeof value === 'string' &&
+            value.trim().length > 0
+    )?.trim() ?? null;
+};
+
+const getArtistName = (song) => {
+    return (
+        song?.artist?.name ||
+        song?.artistName ||
+        song?.artist_name ||
+        (
+            typeof song?.artist === 'string'
+                ? song.artist
+                : 'Artiste inconnu'
+        )
+    );
+};
+
+// ==========================================
+// MODAL DE SÉLECTION DES PLAYLISTS
+// ==========================================
 
 export default function SelectPlaylistModal({
     visible,
@@ -21,7 +64,6 @@ export default function SelectPlaylistModal({
     onClose,
     onCreatePlaylist,
 }) {
-
     const { colors } = useTheme();
 
     const {
@@ -32,30 +74,160 @@ export default function SelectPlaylistModal({
 
     const styles = createStyles(colors);
 
-    // Ajouter la chanson à la playlist sélectionnée
-    const handleAddToPlaylist = (playlist) => {
+    // ==========================================
+    // ÉTATS
+    // ==========================================
 
-        if (!song) {
+    const [pendingIds, setPendingIds] = useState([]);
+    const [failedImages, setFailedImages] = useState({});
+
+    // Protection contre les doubles clics
+    const pendingRef = useRef(new Set());
+
+    const safePlaylists = Array.isArray(playlists)
+        ? playlists
+        : [];
+
+    const isAdding = pendingIds.length > 0;
+
+    // ==========================================
+    // GESTION DES IMAGES
+    // ==========================================
+
+    const markImageFailed = (key) => {
+        setFailedImages((previous) => ({
+            ...previous,
+            [key]: true,
+        }));
+    };
+
+    // ==========================================
+    // FERMETURE DU MODAL
+    // ==========================================
+
+    const handleClose = () => {
+        if (pendingRef.current.size > 0) {
             return;
         }
+
+        setFailedImages({});
+
+        onClose();
+    };
+
+    // ==========================================
+    // CRÉATION D'UNE PLAYLIST
+    // ==========================================
+
+    const handleCreatePlaylist = () => {
+        if (pendingRef.current.size > 0) {
+            return;
+        }
+
+        setFailedImages({});
+
+        onCreatePlaylist?.();
+    };
+
+    // ==========================================
+    // AJOUT À UNE PLAYLIST
+    // ==========================================
+
+    const handleAddToPlaylist = async (playlist) => {
+        if (song?.id == null || playlist?.id == null) {
+            return;
+        }
+
+        const operationKey =
+            `${playlist.id}:${song.id}`;
 
         // Empêcher les doublons
-        if (isSongInPlaylist(playlist.id, song.id)) {
+        if (
+            isSongInPlaylist(playlist.id, song.id) ||
+            pendingRef.current.has(operationKey)
+        ) {
             return;
         }
 
-        addSongToPlaylist(
-            playlist.id,
+        pendingRef.current.add(operationKey);
+
+        setPendingIds((previous) => [
+            ...previous,
+            operationKey,
+        ]);
+
+        try {
+            // Transmettre la chanson complète
+            const result = await addSongToPlaylist(
+                playlist.id,
+                song
+            );
+
+            if (result?.success === false) {
+                Alert.alert(
+                    'Ajout impossible',
+                    result.message ||
+                    "Impossible d'ajouter cette chanson."
+                );
+            }
+
+        } catch (error) {
+            console.warn(
+                'Erreur ajout à la playlist :',
+                error
+            );
+
+            Alert.alert(
+                'Erreur',
+                "Impossible d'ajouter la chanson à cette playlist."
+            );
+
+        } finally {
+            pendingRef.current.delete(operationKey);
+
+            setPendingIds((previous) =>
+                previous.filter(
+                    (id) => id !== operationKey
+                )
+            );
+        }
+    };
+
+    // ==========================================
+    // AFFICHAGE D'UNE PLAYLIST
+    // ==========================================
+
+    const renderPlaylist = ({ item }) => {
+        const operationKey =
+            `${item.id}:${song.id}`;
+
+        const alreadyAdded = isSongInPlaylist(
+            item.id,
             song.id
         );
 
-    };
+        const isPending =
+            pendingIds.includes(operationKey);
 
-    // Afficher une playlist
-    const renderPlaylist = ({ item }) => {
+        const disabled =
+            alreadyAdded || isPending;
 
-        const alreadyAdded =
-            isSongInPlaylist(item.id, song.id);
+        const totalSongs = Array.isArray(item.songIds)
+            ? item.songIds.length
+            : 0;
+
+        const playlistImage =
+            typeof item.image === 'string' &&
+            item.image.trim()
+                ? item.image.trim()
+                : null;
+
+        const imageKey =
+            `playlist-${item.id}-${playlistImage}`;
+
+        const hasImage =
+            Boolean(playlistImage) &&
+            !failedImages[imageKey];
 
         return (
             <Pressable
@@ -66,7 +238,7 @@ export default function SelectPlaylistModal({
                     },
                 ]}
                 onPress={() => handleAddToPlaylist(item)}
-                disabled={alreadyAdded}
+                disabled={disabled}
                 accessibilityRole="button"
                 accessibilityLabel={
                     alreadyAdded
@@ -74,20 +246,23 @@ export default function SelectPlaylistModal({
                         : `Ajouter à ${item.name}`
                 }
                 accessibilityState={{
-                    disabled: alreadyAdded,
+                    disabled,
+                    busy: isPending,
+                    selected: alreadyAdded,
                 }}
             >
 
                 {/* Pochette de la playlist */}
-                {item.image ? (
-
+                {hasImage ? (
                     <Image
-                        source={{ uri: item.image }}
+                        source={{ uri: playlistImage }}
                         style={styles.playlistImage}
+                        resizeMode="cover"
+                        onError={() =>
+                            markImageFailed(imageKey)
+                        }
                     />
-
                 ) : (
-
                     <View
                         style={[
                             styles.playlistPlaceholder,
@@ -97,15 +272,16 @@ export default function SelectPlaylistModal({
                             },
                         ]}
                     >
-
                         <Ionicons
                             name="musical-notes"
                             size={27}
-                            color="#FFFFFF"
+                            color={
+                                item.color
+                                    ? '#FFFFFF'
+                                    : colors.primary
+                            }
                         />
-
                     </View>
-
                 )}
 
                 {/* Informations de la playlist */}
@@ -115,55 +291,82 @@ export default function SelectPlaylistModal({
                         style={styles.playlistName}
                         numberOfLines={1}
                     >
-                        {item.name}
+                        {item.name || 'Playlist sans nom'}
                     </Text>
 
                     <Text style={styles.playlistCount}>
-
-                        {item.songIds.length}{' '}
-
-                        {item.songIds.length === 1
+                        {totalSongs}{' '}
+                        {totalSongs === 1
                             ? 'chanson'
                             : 'chansons'}
-
                     </Text>
 
                     {alreadyAdded && (
-
                         <Text style={styles.addedText}>
                             Déjà ajoutée
                         </Text>
+                    )}
 
+                    {isPending && (
+                        <Text style={styles.pendingText}>
+                            Ajout en cours...
+                        </Text>
                     )}
 
                 </View>
 
                 {/* Indicateur d'ajout */}
-                <Ionicons
-                    name={
-                        alreadyAdded
-                            ? 'checkmark-circle'
-                            : 'add-circle-outline'
-                    }
-                    size={30}
-                    color={colors.primary}
-                />
+                {isPending ? (
+                    <ActivityIndicator
+                        size="small"
+                        color={colors.primary}
+                    />
+                ) : (
+                    <Ionicons
+                        name={
+                            alreadyAdded
+                                ? 'checkmark-circle'
+                                : 'add-circle-outline'
+                        }
+                        size={30}
+                        color={colors.primary}
+                    />
+                )}
 
             </Pressable>
         );
-
     };
 
-    if (!song) {
+    // Aucune chanson sélectionnée
+    if (song?.id == null) {
         return null;
     }
+
+    const coverUri = getCoverUri(song);
+
+    const songImageKey =
+        `song-${song.id}-${coverUri}`;
+
+    const hasSongImage =
+        Boolean(coverUri) &&
+        !failedImages[songImageKey];
+
+    // Nombre de playlists contenant cette chanson
+    const totalSelectedPlaylists = safePlaylists.filter(
+        (playlist) =>
+            isSongInPlaylist(playlist.id, song.id)
+    ).length;
+
+    // ==========================================
+    // INTERFACE PRINCIPALE
+    // ==========================================
 
     return (
         <Modal
             visible={visible}
             animationType="slide"
             presentationStyle="fullScreen"
-            onRequestClose={onClose}
+            onRequestClose={handleClose}
         >
 
             <SafeAreaView style={styles.container}>
@@ -173,17 +376,19 @@ export default function SelectPlaylistModal({
 
                     <Pressable
                         style={styles.headerButton}
-                        onPress={onClose}
+                        onPress={handleClose}
+                        disabled={isAdding}
                         accessibilityRole="button"
                         accessibilityLabel="Fermer"
+                        accessibilityState={{
+                            disabled: isAdding,
+                        }}
                     >
-
                         <Ionicons
                             name="close"
                             size={28}
                             color={colors.text}
                         />
-
                     </Pressable>
 
                     <Text style={styles.headerTitle}>
@@ -197,25 +402,23 @@ export default function SelectPlaylistModal({
                 {/* Chanson sélectionnée */}
                 <View style={styles.songContainer}>
 
-                    {song.image ? (
-
+                    {hasSongImage ? (
                         <Image
-                            source={{ uri: song.image }}
+                            source={{ uri: coverUri }}
                             style={styles.songImage}
+                            resizeMode="cover"
+                            onError={() =>
+                                markImageFailed(songImageKey)
+                            }
                         />
-
                     ) : (
-
                         <View style={styles.songPlaceholder}>
-
                             <Ionicons
                                 name="musical-notes"
                                 size={30}
                                 color={colors.primary}
                             />
-
                         </View>
-
                     )}
 
                     <View style={styles.songInfo}>
@@ -224,17 +427,21 @@ export default function SelectPlaylistModal({
                             style={styles.songTitle}
                             numberOfLines={1}
                         >
-                            {song.title}
+                            {song.title || 'Titre inconnu'}
                         </Text>
 
-                        <Text style={styles.songArtist}>
-                            {song.artist}
+                        <Text
+                            style={styles.songArtist}
+                            numberOfLines={1}
+                        >
+                            {getArtistName(song)}
                         </Text>
 
                     </View>
 
                 </View>
 
+                {/* Section playlists */}
                 <Text style={styles.sectionTitle}>
                     Mes playlists
                 </Text>
@@ -244,18 +451,29 @@ export default function SelectPlaylistModal({
                     vous souhaitez ajouter cette chanson.
                 </Text>
 
+                {/* Compteur dynamique */}
+                <Text style={styles.selectionCount}>
+                    Présente dans {totalSelectedPlaylists}{' '}
+                    {totalSelectedPlaylists === 1
+                        ? 'playlist'
+                        : 'playlists'}
+                </Text>
+
                 {/* Liste des playlists */}
                 <FlatList
-                    data={playlists}
+                    style={styles.list}
+                    data={safePlaylists}
                     keyExtractor={(item) => String(item.id)}
                     renderItem={renderPlaylist}
-                    extraData={song.id}
-                    contentContainerStyle={
-                        styles.listContent
-                    }
+                    extraData={{
+                        songId: song.id,
+                        pendingIds,
+                        failedImages,
+                    }}
+                    contentContainerStyle={styles.listContent}
                     showsVerticalScrollIndicator={false}
-                    ListEmptyComponent={
 
+                    ListEmptyComponent={
                         <View style={styles.emptyContainer}>
 
                             <Ionicons
@@ -274,16 +492,25 @@ export default function SelectPlaylistModal({
                             </Text>
 
                         </View>
-
                     }
                 />
 
                 {/* Pied de page */}
                 <View style={styles.footer}>
 
+                    {/* Créer une playlist */}
                     <Pressable
-                        style={styles.createButton}
-                        onPress={onCreatePlaylist}
+                        style={[
+                            styles.createButton,
+                            {
+                                opacity: isAdding ? 0.5 : 1,
+                            },
+                        ]}
+                        onPress={handleCreatePlaylist}
+                        disabled={
+                            isAdding ||
+                            typeof onCreatePlaylist !== 'function'
+                        }
                         accessibilityRole="button"
                     >
 
@@ -299,14 +526,39 @@ export default function SelectPlaylistModal({
 
                     </Pressable>
 
+                    {/* Terminer */}
                     <Pressable
-                        style={styles.doneButton}
-                        onPress={onClose}
+                        style={[
+                            styles.doneButton,
+                            {
+                                opacity: isAdding ? 0.5 : 1,
+                            },
+                        ]}
+                        onPress={handleClose}
+                        disabled={isAdding}
                         accessibilityRole="button"
+                        accessibilityState={{
+                            disabled: isAdding,
+                        }}
                     >
 
+                        {isAdding ? (
+                            <ActivityIndicator
+                                size="small"
+                                color={colors.background}
+                            />
+                        ) : (
+                            <Ionicons
+                                name="checkmark"
+                                size={23}
+                                color={colors.background}
+                            />
+                        )}
+
                         <Text style={styles.doneButtonText}>
-                            Terminer
+                            {isAdding
+                                ? 'Ajout en cours...'
+                                : 'Terminer'}
                         </Text>
 
                     </Pressable>
@@ -319,6 +571,10 @@ export default function SelectPlaylistModal({
     );
 }
 
+// ==========================================
+// STYLES DYNAMIQUES
+// ==========================================
+
 const createStyles = (colors) =>
     StyleSheet.create({
 
@@ -327,6 +583,7 @@ const createStyles = (colors) =>
             backgroundColor: colors.background,
         },
 
+        // En-tête
         header: {
             flexDirection: 'row',
             alignItems: 'center',
@@ -378,6 +635,7 @@ const createStyles = (colors) =>
 
         songInfo: {
             flex: 1,
+            minWidth: 0,
         },
 
         songTitle: {
@@ -392,6 +650,7 @@ const createStyles = (colors) =>
             marginTop: 5,
         },
 
+        // Section playlists
         sectionTitle: {
             color: colors.text,
             fontSize: 22,
@@ -406,7 +665,19 @@ const createStyles = (colors) =>
             lineHeight: 20,
             marginHorizontal: 20,
             marginTop: 8,
+            marginBottom: 12,
+        },
+
+        selectionCount: {
+            color: colors.primary,
+            fontSize: 13,
+            fontWeight: '500',
+            marginHorizontal: 20,
             marginBottom: 15,
+        },
+
+        list: {
+            flex: 1,
         },
 
         listContent: {
@@ -415,7 +686,7 @@ const createStyles = (colors) =>
             flexGrow: 1,
         },
 
-        // Playlist
+        // Carte playlist
         playlistRow: {
             flexDirection: 'row',
             alignItems: 'center',
@@ -442,6 +713,7 @@ const createStyles = (colors) =>
 
         playlistInfo: {
             flex: 1,
+            minWidth: 0,
         },
 
         playlistName: {
@@ -460,6 +732,12 @@ const createStyles = (colors) =>
             color: colors.primary,
             fontSize: 12,
             fontWeight: '500',
+            marginTop: 4,
+        },
+
+        pendingText: {
+            color: colors.textSecondary,
+            fontSize: 12,
             marginTop: 4,
         },
 
@@ -514,11 +792,13 @@ const createStyles = (colors) =>
         },
 
         doneButton: {
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'center',
             backgroundColor: colors.primary,
             borderRadius: 25,
             paddingVertical: 15,
-            alignItems: 'center',
-            justifyContent: 'center',
+            gap: 10,
         },
 
         doneButtonText: {

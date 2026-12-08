@@ -1,16 +1,16 @@
-
-import { useState } from 'react';
+import { useState, useMemo, useRef } from 'react';
 
 import {
-  View,
-  Text,
-  Image,
-  TextInput,
-  Pressable,
-  FlatList,
-  Modal,
-  StyleSheet,
-  Alert,
+    View,
+    Text,
+    Image,
+    TextInput,
+    Pressable,
+    FlatList,
+    Modal,
+    StyleSheet,
+    ActivityIndicator,
+    Alert,
 } from 'react-native';
 
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -20,490 +20,1028 @@ import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../contexts/ThemeContext';
 import { useLibrary } from '../contexts/LibraryContext';
 
-// Catalogue temporaire
-import { songs } from '../data/mockData';
+// Composants
+import LoadingState from './LoadingState';
+import ErrorState from './ErrorState';
+import EmptyState from './EmptyState';
+
+// ==========================================
+// FONCTIONS UTILITAIRES
+// ==========================================
+
+const normalizeText = (value) =>
+    String(value ?? '')
+        .trim()
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '');
+
+const getArtistName = (song) => {
+    return (
+        song.artist?.name ||
+        song.artistName ||
+        song.artist_name ||
+        (
+            typeof song.artist === 'string'
+                ? song.artist
+                : 'Artiste inconnu'
+        )
+    );
+};
+
+const getCoverUri = (song) => {
+    return [
+        song.coverUri,
+        song.cover_uri,
+        song.cover,
+        song.coverUrl,
+        song.cover_url,
+        song.image,
+        song.imageUri,
+        song.image_uri,
+        song.image_url,
+    ].find(
+        (value) =>
+            typeof value === 'string' &&
+            value.trim().length > 0
+    )?.trim() ?? null;
+};
+
+// ==========================================
+// MODAL D'AJOUT DE CHANSONS
+// ==========================================
 
 export default function AddSongsModal({
-  visible,
-  playlistId,
-  onClose,
+    visible,
+    playlistId,
+    onClose,
 }) {
+    const { colors } = useTheme();
 
-  const { colors } = useTheme();
+    const {
+        catalogSongs,
+        catalogLoading,
+        catalogLoaded,
+        catalogRefreshing,
+        catalogError,
+        refreshCatalog,
 
-  const {
-    addSongToPlaylist,
-    isSongInPlaylist,
-    getPlaylistSongs,
-  } = useLibrary();
+        libraryLoading,
+        libraryLoaded,
+        libraryError,
+        refreshLibrary,
 
-  const styles = createStyles(colors);
+        getPlaylistById,
+        addSongToPlaylist,
+        isSongInPlaylist,
+        getPlaylistSongs,
+    } = useLibrary();
 
-  // Recherche
-  const [searchQuery, setSearchQuery] = useState('');
-
-  const normalizedQuery = searchQuery
-    .trim()
-    .toLowerCase();
-
-  // Filtrer par titre ou artiste
-  const filteredSongs = songs.filter((song) => {
-
-    return (
-      song.title
-        .toLowerCase()
-        .includes(normalizedQuery) ||
-
-      song.artist
-        .toLowerCase()
-        .includes(normalizedQuery)
+    const styles = useMemo(
+        () => createStyles(colors),
+        [colors]
     );
 
-  });
+    // ==========================================
+    // ETATS
+    // ==========================================
 
-  // Nombre de chansons dans la playlist
-  const totalSongs =
-    getPlaylistSongs(playlistId).length;
+    const [searchQuery, setSearchQuery] =
+        useState('');
 
-  // Fermer et réinitialiser la recherche
-  const handleClose = () => {
+    const [pendingIds, setPendingIds] =
+        useState([]);
 
-    setSearchQuery('');
+    const [failedImages, setFailedImages] =
+        useState({});
 
-    onClose();
+    // Protection contre les doubles clics
+    const pendingRef = useRef(new Set());
 
-  };
+    // ==========================================
+    // CATALOGUE LOCAL
+    // ==========================================
 
-  // Ajouter une chanson
+    const songs = useMemo(() => {
+        if (!Array.isArray(catalogSongs)) {
+            return [];
+        }
 
-  const handleAddSong = async (songId) => {
-    if (isSongInPlaylist(playlistId, songId)) {
-      return;
-    }
+        return catalogSongs.filter(
+            (song) =>
+                song?.id != null &&
+                song.isActive !== false
+        );
+    }, [catalogSongs]);
 
-    const result = await addSongToPlaylist(
-      playlistId,
-      songId
-    );
+    // ==========================================
+    // RECHERCHE LOCALE
+    // ==========================================
 
-    if (!result.success) {
-      Alert.alert(
-        'Erreur',
-        result.message || 'Impossible d’ajouter la chanson.'
-      );
-    }
-  };
+    const normalizedQuery =
+        normalizeText(searchQuery);
 
+    const filteredSongs = useMemo(() => {
+        return songs.filter((song) => {
+            const title =
+                normalizeText(song.title);
 
-  // Afficher une chanson du catalogue
-  const renderSong = ({ item: song }) => {
+            const artist =
+                normalizeText(getArtistName(song));
 
-    const alreadyAdded = isSongInPlaylist(
-      playlistId,
-      song.id
-    );
+            return (
+                title.includes(normalizedQuery) ||
+                artist.includes(normalizedQuery)
+            );
+        });
+    }, [songs, normalizedQuery]);
 
-    return (
-      <View style={styles.songCard}>
+    // ==========================================
+    // PLAYLIST ACTIVE
+    // ==========================================
 
-        {/* Pochette */}
-        {song.image ? (
+    const playlist =
+        playlistId != null
+            ? getPlaylistById(playlistId)
+            : null;
 
-          <Image
-            source={{ uri: song.image }}
-            style={styles.songImage}
-          />
+    const playlistAvailable =
+        Boolean(playlist);
 
-        ) : (
+    const playlistSongs =
+        playlistAvailable
+            ? getPlaylistSongs(playlistId)
+            : [];
 
-          <View style={styles.songPlaceholder}>
+    const totalSongs =
+        Array.isArray(playlistSongs)
+            ? playlistSongs.length
+            : 0;
 
-            <Ionicons
-              name="musical-notes"
-              size={25}
-              color={colors.primary}
-            />
+    const isAdding =
+        pendingIds.length > 0;
 
-          </View>
+    // ==========================================
+    // FERMETURE DU MODAL
+    // ==========================================
 
-        )}
+    const handleClose = () => {
+        // Ne pas fermer pendant une ecriture SQLite
+        if (pendingRef.current.size > 0) {
+            return;
+        }
 
-        {/* Informations */}
-        <View style={styles.songInfo}>
+        setSearchQuery('');
+        setFailedImages({});
 
-          <Text
-            style={styles.songTitle}
-            numberOfLines={1}
-          >
-            {song.title}
-          </Text>
+        onClose?.();
+    };
 
-          <Text
-            style={styles.songArtist}
-            numberOfLines={1}
-          >
-            {song.artist}
-          </Text>
+    // ==========================================
+    // ACTUALISATION DU CATALOGUE
+    // ==========================================
 
-          {alreadyAdded && (
+    const handleRefresh = async () => {
+        if (catalogLoading || isAdding) {
+            return;
+        }
 
-            <Text style={styles.addedText}>
-              Déjà dans la playlist
-            </Text>
+        setFailedImages({});
 
-          )}
+        await refreshCatalog();
+    };
 
-        </View>
+    // ==========================================
+    // AJOUT D'UNE CHANSON
+    // ==========================================
 
-        {/* Ajouter ou afficher la confirmation */}
-        <Pressable
-          style={styles.addButton}
-          onPress={() => handleAddSong(song.id)}
-          disabled={alreadyAdded}
-          accessibilityRole="button"
-          accessibilityLabel={
-            alreadyAdded
-              ? `${song.title} déjà ajoutée`
-              : `Ajouter ${song.title}`
-          }
-          accessibilityState={{
-            disabled: alreadyAdded,
-          }}
-        >
+    const handleAddSong = async (song) => {
+        if (
+            playlistId == null ||
+            !playlistAvailable ||
+            song?.id == null
+        ) {
+            return;
+        }
 
-          <Ionicons
-            name={
-              alreadyAdded
-                ? 'checkmark-circle'
-                : 'add-circle-outline'
+        const songKey = String(song.id);
+
+        // Empêcher les doublons
+        if (
+            isSongInPlaylist(
+                playlistId,
+                song.id
+            ) ||
+            pendingRef.current.has(songKey)
+        ) {
+            return;
+        }
+
+        pendingRef.current.add(songKey);
+
+        setPendingIds((previous) => [
+            ...previous,
+            songKey,
+        ]);
+
+        try {
+            // Le contexte enregistre la chanson
+            // et l'operation de synchronisation
+            // dans SQLite.
+
+            const result =
+                await addSongToPlaylist(
+                    playlistId,
+                    song
+                );
+
+            if (!result?.success) {
+                Alert.alert(
+                    'Ajout impossible',
+                    result?.message ||
+                    "Impossible d'ajouter cette chanson."
+                );
+
+                return;
             }
-            size={32}
-            color={colors.primary}
-          />
 
-        </Pressable>
+            // L'ecriture peut avoir reussi meme
+            // si le rechargement React a echoue.
 
-      </View>
-    );
-
-  };
-
-  return (
-    <Modal
-      visible={visible}
-      animationType="slide"
-      presentationStyle="fullScreen"
-      onRequestClose={handleClose}
-    >
-
-      <SafeAreaView style={styles.container}>
-
-        {/* En-tête */}
-        <View style={styles.header}>
-
-          <Pressable
-            style={styles.headerButton}
-            onPress={handleClose}
-            accessibilityRole="button"
-            accessibilityLabel="Fermer"
-          >
-
-            <Ionicons
-              name="arrow-back"
-              size={26}
-              color={colors.text}
-            />
-
-          </Pressable>
-
-          <Text style={styles.headerTitle}>
-            Ajouter des chansons
-          </Text>
-
-        </View>
-
-        {/* Barre de recherche */}
-        <View style={styles.searchContainer}>
-
-          <Ionicons
-            name="search-outline"
-            size={23}
-            color={colors.textSecondary}
-          />
-
-          <TextInput
-            style={styles.searchInput}
-            value={searchQuery}
-            onChangeText={setSearchQuery}
-            placeholder="Rechercher une chanson..."
-            placeholderTextColor={
-              colors.textSecondary
+            if (result.warning) {
+                Alert.alert(
+                    'Chanson enregistrée',
+                    result.warning
+                );
             }
-            autoCapitalize="none"
-            autoCorrect={false}
-            accessibilityLabel="Rechercher une chanson"
-          />
 
-          {searchQuery.length > 0 && (
+        } catch (error) {
+            console.warn(
+                '[AddSongsModal] Erreur :',
+                error
+            );
 
-            <Pressable
-              onPress={() => setSearchQuery('')}
-              style={styles.clearButton}
-              accessibilityRole="button"
-              accessibilityLabel="Effacer la recherche"
-            >
+            Alert.alert(
+                'Erreur',
+                error?.message ||
+                "Impossible d'ajouter la chanson."
+            );
 
-              <Ionicons
-                name="close-circle"
-                size={22}
-                color={colors.textSecondary}
-              />
+        } finally {
+            pendingRef.current.delete(songKey);
 
-            </Pressable>
+            setPendingIds((previous) =>
+                previous.filter(
+                    (id) => id !== songKey
+                )
+            );
+        }
+    };
 
-          )}
+    // ==========================================
+    // AFFICHAGE D'UNE CHANSON
+    // ==========================================
 
-        </View>
+    const renderSong = ({ item: song }) => {
+        const songKey = String(song.id);
 
-        {/* Compteur dynamique */}
-        <Text style={styles.counter}>
+        const alreadyAdded =
+            isSongInPlaylist(
+                playlistId,
+                song.id
+            );
 
-          {totalSongs}{' '}
+        const isPending =
+            pendingIds.includes(songKey);
 
-          {totalSongs === 1
-            ? 'chanson'
-            : 'chansons'} dans la playlist
+        const disabled =
+            alreadyAdded ||
+            isPending ||
+            !playlistAvailable;
 
-        </Text>
+        const coverUri =
+            getCoverUri(song);
 
-        {/* Catalogue */}
-        <FlatList
-          data={filteredSongs}
-          keyExtractor={(song) => String(song.id)}
-          renderItem={renderSong}
-          extraData={totalSongs}
-          contentContainerStyle={styles.listContent}
-          keyboardShouldPersistTaps="handled"
-          showsVerticalScrollIndicator={false}
+        const imageKey =
+            `${songKey}-${coverUri}`;
 
-          ListEmptyComponent={
+        const hasImage =
+            Boolean(coverUri) &&
+            !failedImages[imageKey];
 
-            <View style={styles.emptyContainer}>
+        return (
+            <View style={styles.songCard}>
 
-              <Ionicons
-                name="search-outline"
-                size={65}
-                color={colors.textSecondary}
-              />
+                {/* Pochette musicale */}
 
-              <Text style={styles.emptyTitle}>
-                Aucun résultat
-              </Text>
+                {hasImage ? (
+                    <Image
+                        source={{ uri: coverUri }}
+                        style={styles.songImage}
+                        resizeMode="cover"
+                        onError={() =>
+                            setFailedImages(
+                                (previous) => ({
+                                    ...previous,
+                                    [imageKey]: true,
+                                })
+                            )
+                        }
+                    />
+                ) : (
+                    <View style={styles.songPlaceholder}>
+                        <Ionicons
+                            name="musical-notes"
+                            size={25}
+                            color={colors.primary}
+                        />
+                    </View>
+                )}
 
-              <Text style={styles.emptyText}>
-                Essayez un autre titre ou artiste.
-              </Text>
+                {/* Informations */}
+
+                <View style={styles.songInfo}>
+
+                    <Text
+                        style={styles.songTitle}
+                        numberOfLines={1}
+                    >
+                        {song.title || 'Titre inconnu'}
+                    </Text>
+
+                    <Text
+                        style={styles.songArtist}
+                        numberOfLines={1}
+                    >
+                        {getArtistName(song)}
+                    </Text>
+
+                    {alreadyAdded && (
+                        <Text style={styles.addedText}>
+                            Déjà dans la playlist
+                        </Text>
+                    )}
+
+                    {isPending && (
+                        <Text style={styles.pendingText}>
+                            Ajout en cours...
+                        </Text>
+                    )}
+
+                </View>
+
+                {/* Bouton d'ajout */}
+
+                <Pressable
+                    style={({ pressed }) => [
+                        styles.addButton,
+                        {
+                            opacity:
+                                pressed
+                                    ? 0.6
+                                    : disabled &&
+                                      !alreadyAdded &&
+                                      !isPending
+                                        ? 0.5
+                                        : 1,
+                        },
+                    ]}
+                    onPress={() =>
+                        handleAddSong(song)
+                    }
+                    disabled={disabled}
+                    accessibilityRole="button"
+                    accessibilityLabel={
+                        alreadyAdded
+                            ? `${song.title} déjà ajoutée`
+                            : `Ajouter ${song.title}`
+                    }
+                    accessibilityState={{
+                        disabled,
+                        busy: isPending,
+                    }}
+                >
+
+                    {isPending ? (
+                        <ActivityIndicator
+                            size="small"
+                            color={colors.primary}
+                        />
+                    ) : (
+                        <Ionicons
+                            name={
+                                alreadyAdded
+                                    ? 'checkmark-circle'
+                                    : 'add-circle-outline'
+                            }
+                            size={32}
+                            color={colors.primary}
+                        />
+                    )}
+
+                </Pressable>
 
             </View>
+        );
+    };
 
-          }
-        />
+    // ==========================================
+    // CHARGEMENT ET ETATS VIDES
+    // ==========================================
 
-        {/* Bouton Terminer */}
-        <View style={styles.footer}>
+    const renderEmptyState = () => {
+        if (
+            catalogLoading &&
+            songs.length === 0
+        ) {
+            return (
+                <LoadingState
+                    count={4}
+                    message="Chargement du catalogue..."
+                />
+            );
+        }
 
-          <Pressable
-            style={styles.finishButton}
-            onPress={handleClose}
-            accessibilityRole="button"
-          >
+        if (
+            catalogError &&
+            songs.length === 0
+        ) {
+            return (
+                <ErrorState
+                    icon="cloud-offline-outline"
+                    title="Catalogue indisponible"
+                    message={
+                        catalogError ||
+                        'Impossible de charger les chansons.'
+                    }
+                    buttonText="Réessayer"
+                    onRetry={handleRefresh}
+                    isRetrying={catalogLoading}
+                />
+            );
+        }
 
-            <Ionicons
-              name="checkmark"
-              size={24}
-              color={colors.background}
+        if (!catalogLoaded) {
+            return (
+                <LoadingState
+                    count={4}
+                    message="Initialisation du catalogue..."
+                />
+            );
+        }
+
+        if (songs.length === 0) {
+            return (
+                <EmptyState
+                    icon="musical-notes-outline"
+                    title="Catalogue vide"
+                    message="Aucune chanson disponible actuellement."
+                    buttonText="Actualiser"
+                    onPress={handleRefresh}
+                />
+            );
+        }
+
+        return (
+            <EmptyState
+                icon="search-outline"
+                title="Aucun résultat"
+                message="Essayez un autre titre ou artiste."
+                buttonText="Effacer la recherche"
+                onPress={() => setSearchQuery('')}
             />
+        );
+    };
 
-            <Text style={styles.finishButtonText}>
-              Terminer
-            </Text>
+    // ==========================================
+    // CONTENU PRINCIPAL
+    // ==========================================
 
-          </Pressable>
+    const renderContent = () => {
+        // Attendre le chargement SQLite initial
 
-        </View>
+        if (
+            !libraryLoaded &&
+            !libraryError
+        ) {
+            return (
+                <View style={styles.stateContainer}>
+                    <LoadingState
+                        count={4}
+                        message="Chargement de la playlist..."
+                    />
+                </View>
+            );
+        }
 
-      </SafeAreaView>
+        // Erreur de lecture SQLite
 
-    </Modal>
-  );
+        if (
+            libraryError &&
+            !playlistAvailable
+        ) {
+            return (
+                <View style={styles.stateContainer}>
+                    <ErrorState
+                        icon="alert-circle-outline"
+                        title="Bibliothèque indisponible"
+                        message={libraryError}
+                        buttonText="Réessayer"
+                        onRetry={refreshLibrary}
+                        isRetrying={libraryLoading}
+                    />
+                </View>
+            );
+        }
+
+        // Playlist supprimee ou introuvable
+
+        if (!playlistAvailable) {
+            return (
+                <View style={styles.stateContainer}>
+                    <EmptyState
+                        icon="albums-outline"
+                        title="Playlist introuvable"
+                        message="Cette playlist n'est plus disponible."
+                        buttonText="Fermer"
+                        onPress={handleClose}
+                    />
+                </View>
+            );
+        }
+
+        return (
+            <>
+
+                {/* Barre de recherche */}
+
+                <View style={styles.searchContainer}>
+
+                    <Ionicons
+                        name="search-outline"
+                        size={23}
+                        color={colors.textSecondary}
+                    />
+
+                    <TextInput
+                        style={styles.searchInput}
+                        value={searchQuery}
+                        onChangeText={setSearchQuery}
+                        placeholder="Rechercher une chanson..."
+                        placeholderTextColor={
+                            colors.textSecondary
+                        }
+                        autoCapitalize="none"
+                        autoCorrect={false}
+                        accessibilityLabel="Rechercher une chanson"
+                    />
+
+                    {searchQuery.length > 0 && (
+                        <Pressable
+                            onPress={() =>
+                                setSearchQuery('')
+                            }
+                            style={styles.clearButton}
+                            accessibilityRole="button"
+                            accessibilityLabel="Effacer la recherche"
+                        >
+                            <Ionicons
+                                name="close-circle"
+                                size={22}
+                                color={colors.textSecondary}
+                            />
+                        </Pressable>
+                    )}
+
+                </View>
+
+                {/* Compteur dynamique */}
+
+                <Text style={styles.counter}>
+                    {totalSongs}{' '}
+                    {totalSongs === 1
+                        ? 'chanson'
+                        : 'chansons'} dans la playlist
+                </Text>
+
+                {/* Avertissement du catalogue */}
+
+                {catalogError && songs.length > 0 && (
+                    <View style={styles.warningContainer}>
+
+                        <Ionicons
+                            name="cloud-offline-outline"
+                            size={22}
+                            color={colors.textSecondary}
+                        />
+
+                        <Text style={styles.warningText}>
+                            Actualisation impossible.
+                            Catalogue local disponible.
+                        </Text>
+
+                        <Pressable
+                            onPress={handleRefresh}
+                            disabled={
+                                catalogLoading ||
+                                isAdding
+                            }
+                            accessibilityRole="button"
+                            accessibilityLabel="Actualiser le catalogue"
+                        >
+                            <Ionicons
+                                name="refresh-outline"
+                                size={23}
+                                color={colors.primary}
+                            />
+                        </Pressable>
+
+                    </View>
+                )}
+
+                {/* Avertissement SQLite */}
+
+                {libraryError && (
+                    <View style={styles.warningContainer}>
+
+                        <Ionicons
+                            name="alert-circle-outline"
+                            size={22}
+                            color={colors.textSecondary}
+                        />
+
+                        <Text style={styles.warningText}>
+                            {libraryError}
+                        </Text>
+
+                        <Pressable
+                            onPress={refreshLibrary}
+                            disabled={
+                                libraryLoading ||
+                                isAdding
+                            }
+                            accessibilityRole="button"
+                            accessibilityLabel="Actualiser la bibliothèque"
+                        >
+                            <Ionicons
+                                name="refresh-outline"
+                                size={23}
+                                color={colors.primary}
+                            />
+                        </Pressable>
+
+                    </View>
+                )}
+
+                {/* Nombre de resultats */}
+
+                {songs.length > 0 && (
+                    <Text style={styles.resultCount}>
+                        {filteredSongs.length}{' '}
+                        {filteredSongs.length === 1
+                            ? 'chanson disponible'
+                            : 'chansons disponibles'}
+                    </Text>
+                )}
+
+                {/* Catalogue musical */}
+
+                <FlatList
+                    style={styles.list}
+                    data={filteredSongs}
+                    keyExtractor={(song) =>
+                        String(song.id)
+                    }
+                    renderItem={renderSong}
+                    extraData={{
+                        pendingIds,
+                        failedImages,
+                        playlistSongs,
+                    }}
+                    contentContainerStyle={
+                        styles.listContent
+                    }
+                    keyboardShouldPersistTaps="handled"
+                    showsVerticalScrollIndicator={false}
+                    ListEmptyComponent={renderEmptyState}
+                    refreshing={
+                        catalogRefreshing ||
+                        false
+                    }
+                    onRefresh={handleRefresh}
+                    initialNumToRender={10}
+                    maxToRenderPerBatch={10}
+                    windowSize={7}
+                />
+
+            </>
+        );
+    };
+
+    // ==========================================
+    // INTERFACE PRINCIPALE
+    // ==========================================
+
+    return (
+        <Modal
+            visible={visible}
+            animationType="slide"
+            presentationStyle="fullScreen"
+            onRequestClose={handleClose}
+        >
+
+            <SafeAreaView style={styles.container}>
+
+                {/* En-tete */}
+
+                <View style={styles.header}>
+
+                    <Pressable
+                        style={styles.headerButton}
+                        onPress={handleClose}
+                        disabled={isAdding}
+                        accessibilityRole="button"
+                        accessibilityLabel="Fermer"
+                        accessibilityState={{
+                            disabled: isAdding,
+                        }}
+                    >
+                        <Ionicons
+                            name="arrow-back"
+                            size={26}
+                            color={colors.text}
+                        />
+                    </Pressable>
+
+                    <Text style={styles.headerTitle}>
+                        Ajouter des chansons
+                    </Text>
+
+                </View>
+
+                {renderContent()}
+
+                {/* Pied de page */}
+
+                <View style={styles.footer}>
+
+                    <Pressable
+                        style={[
+                            styles.finishButton,
+                            {
+                                opacity:
+                                    isAdding
+                                        ? 0.5
+                                        : 1,
+                            },
+                        ]}
+                        onPress={handleClose}
+                        disabled={isAdding}
+                        accessibilityRole="button"
+                        accessibilityState={{
+                            disabled: isAdding,
+                            busy: isAdding,
+                        }}
+                    >
+
+                        {isAdding ? (
+                            <ActivityIndicator
+                                size="small"
+                                color={colors.background}
+                            />
+                        ) : (
+                            <Ionicons
+                                name="checkmark"
+                                size={24}
+                                color={colors.background}
+                            />
+                        )}
+
+                        <Text style={styles.finishButtonText}>
+                            {isAdding
+                                ? 'Ajout en cours...'
+                                : 'Terminer'}
+                        </Text>
+
+                    </Pressable>
+
+                </View>
+
+            </SafeAreaView>
+
+        </Modal>
+    );
 }
 
-// Styles dynamiques
+// ==========================================
+// STYLES DYNAMIQUES
+// ==========================================
+
 const createStyles = (colors) =>
-  StyleSheet.create({
+    StyleSheet.create({
 
-    container: {
-      flex: 1,
-      backgroundColor: colors.background,
-    },
+        container: {
+            flex: 1,
+            backgroundColor: colors.background,
+        },
 
-    header: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      paddingHorizontal: 16,
-      paddingVertical: 10,
-      gap: 12,
-    },
+        stateContainer: {
+            flex: 1,
+            justifyContent: 'center',
+            paddingHorizontal: 20,
+        },
 
-    headerButton: {
-      width: 44,
-      height: 44,
-      alignItems: 'center',
-      justifyContent: 'center',
-    },
+        // En-tete
 
-    headerTitle: {
-      flex: 1,
-      color: colors.text,
-      fontSize: 20,
-      fontWeight: '600',
-    },
+        header: {
+            flexDirection: 'row',
+            alignItems: 'center',
+            paddingHorizontal: 16,
+            paddingVertical: 10,
+            gap: 12,
+        },
 
-    searchContainer: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      backgroundColor: colors.surface,
-      borderWidth: 1,
-      borderColor: colors.border,
-      borderRadius: 12,
-      paddingHorizontal: 14,
-      marginHorizontal: 20,
-      marginTop: 15,
-      minHeight: 52,
-      gap: 10,
-    },
+        headerButton: {
+            width: 44,
+            height: 44,
+            alignItems: 'center',
+            justifyContent: 'center',
+        },
 
-    searchInput: {
-      flex: 1,
-      color: colors.text,
-      fontSize: 15,
-      paddingVertical: 12,
-    },
+        headerTitle: {
+            flex: 1,
+            color: colors.text,
+            fontSize: 20,
+            fontWeight: '600',
+        },
 
-    clearButton: {
-      minWidth: 44,
-      minHeight: 44,
-      alignItems: 'center',
-      justifyContent: 'center',
-    },
+        // Recherche
 
-    counter: {
-      color: colors.textSecondary,
-      fontSize: 14,
-      marginHorizontal: 20,
-      marginTop: 20,
-      marginBottom: 15,
-    },
+        searchContainer: {
+            flexDirection: 'row',
+            alignItems: 'center',
+            backgroundColor: colors.surface,
+            borderWidth: 1,
+            borderColor: colors.border,
+            borderRadius: 12,
+            paddingHorizontal: 14,
+            marginHorizontal: 20,
+            marginTop: 15,
+            minHeight: 52,
+            gap: 10,
+        },
 
-    listContent: {
-      paddingHorizontal: 20,
-      paddingBottom: 20,
-    },
+        searchInput: {
+            flex: 1,
+            color: colors.text,
+            fontSize: 15,
+            paddingVertical: 12,
+        },
 
-    songCard: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      backgroundColor: colors.surface,
-      borderRadius: 12,
-      padding: 12,
-      marginBottom: 10,
-      gap: 12,
-    },
+        clearButton: {
+            minWidth: 44,
+            minHeight: 44,
+            alignItems: 'center',
+            justifyContent: 'center',
+        },
 
-    songImage: {
-      width: 55,
-      height: 55,
-      borderRadius: 8,
-    },
+        // Compteurs
 
-    songPlaceholder: {
-      width: 55,
-      height: 55,
-      borderRadius: 8,
-      backgroundColor: colors.card,
-      alignItems: 'center',
-      justifyContent: 'center',
-    },
+        counter: {
+            color: colors.textSecondary,
+            fontSize: 14,
+            marginHorizontal: 20,
+            marginTop: 20,
+            marginBottom: 10,
+        },
 
-    songInfo: {
-      flex: 1,
-    },
+        resultCount: {
+            color: colors.textSecondary,
+            fontSize: 12,
+            marginHorizontal: 20,
+            marginBottom: 15,
+        },
 
-    songTitle: {
-      color: colors.text,
-      fontSize: 16,
-      fontWeight: '600',
-    },
+        // Catalogue
 
-    songArtist: {
-      color: colors.textSecondary,
-      fontSize: 13,
-      marginTop: 4,
-    },
+        list: {
+            flex: 1,
+        },
 
-    addedText: {
-      color: colors.primary,
-      fontSize: 11,
-      marginTop: 5,
-    },
+        listContent: {
+            flexGrow: 1,
+            paddingHorizontal: 20,
+            paddingBottom: 20,
+        },
 
-    addButton: {
-      width: 44,
-      height: 44,
-      alignItems: 'center',
-      justifyContent: 'center',
-    },
+        // Carte chanson
 
-    emptyContainer: {
-      alignItems: 'center',
-      paddingVertical: 50,
-      paddingHorizontal: 20,
-      gap: 15,
-    },
+        songCard: {
+            flexDirection: 'row',
+            alignItems: 'center',
+            backgroundColor: colors.surface,
+            borderRadius: 12,
+            padding: 12,
+            marginBottom: 10,
+            gap: 12,
+        },
 
-    emptyTitle: {
-      color: colors.text,
-      fontSize: 21,
-      fontWeight: 'bold',
-    },
+        songImage: {
+            width: 55,
+            height: 55,
+            borderRadius: 8,
+        },
 
-    emptyText: {
-      color: colors.textSecondary,
-      fontSize: 15,
-      textAlign: 'center',
-    },
+        songPlaceholder: {
+            width: 55,
+            height: 55,
+            borderRadius: 8,
+            backgroundColor: colors.card,
+            alignItems: 'center',
+            justifyContent: 'center',
+        },
 
-    footer: {
-      padding: 20,
-      borderTopWidth: 1,
-      borderTopColor: colors.border,
-      backgroundColor: colors.background,
-    },
+        songInfo: {
+            flex: 1,
+            minWidth: 0,
+        },
 
-    finishButton: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'center',
-      backgroundColor: colors.primary,
-      borderRadius: 30,
-      paddingVertical: 16,
-      gap: 10,
-    },
+        songTitle: {
+            color: colors.text,
+            fontSize: 16,
+            fontWeight: '600',
+        },
 
-    finishButtonText: {
-      color: colors.background,
-      fontSize: 16,
-      fontWeight: 'bold',
-    },
+        songArtist: {
+            color: colors.textSecondary,
+            fontSize: 13,
+            marginTop: 4,
+        },
 
-  });
+        addedText: {
+            color: colors.primary,
+            fontSize: 11,
+            marginTop: 5,
+        },
+
+        pendingText: {
+            color: colors.textSecondary,
+            fontSize: 11,
+            marginTop: 5,
+        },
+
+        addButton: {
+            width: 44,
+            height: 44,
+            alignItems: 'center',
+            justifyContent: 'center',
+        },
+
+        // Avertissements
+
+        warningContainer: {
+            flexDirection: 'row',
+            alignItems: 'center',
+            backgroundColor: colors.surface,
+            borderWidth: 1,
+            borderColor: colors.border,
+            borderRadius: 10,
+            marginHorizontal: 20,
+            marginBottom: 15,
+            padding: 12,
+            gap: 10,
+        },
+
+        warningText: {
+            flex: 1,
+            color: colors.textSecondary,
+            fontSize: 13,
+            lineHeight: 18,
+        },
+
+        // Pied de page
+
+        footer: {
+            padding: 20,
+            borderTopWidth: 1,
+            borderTopColor: colors.border,
+            backgroundColor: colors.background,
+        },
+
+        finishButton: {
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'center',
+            backgroundColor: colors.primary,
+            borderRadius: 30,
+            paddingVertical: 16,
+            gap: 10,
+        },
+
+        finishButtonText: {
+            color: colors.background,
+            fontSize: 16,
+            fontWeight: 'bold',
+        },
+
+    });
