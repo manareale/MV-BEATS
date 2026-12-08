@@ -1,4 +1,4 @@
-import * as profilesService from '../services/profiles.service.js';
+import * as profilesService from './profiles.service.js';
 
 export async function getProfiles(req, res, next) {
   try { res.json(await profilesService.listProfiles(req.user.id)); } catch (e) { next(e); }

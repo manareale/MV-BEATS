@@ -6,62 +6,320 @@ import api, {
 } from './apiClient';
 
 // ==========================================
-// 1. RÉCUPÉRER LE CATALOGUE MUSICAL
+// 1. FONCTIONS DE VALIDATION
+// ==========================================
+
+function validateToken(token) {
+    if (
+        typeof token !== 'string' ||
+        !token.trim()
+    ) {
+        throw new ApiError(
+            'Vous devez être connecté.',
+            {
+                status: 401,
+                code: 'AUTH_REQUIRED',
+            }
+        );
+    }
+
+    return token.trim();
+}
+
+function validateId(value, label, code) {
+    if (
+        typeof value !== 'number' &&
+        typeof value !== 'string'
+    ) {
+        throw new ApiError(
+            `${label} invalide.`,
+            { code }
+        );
+    }
+
+    const id = Number(value);
+
+    if (
+        !Number.isSafeInteger(id) ||
+        id <= 0
+    ) {
+        throw new ApiError(
+            `${label} invalide.`,
+            { code }
+        );
+    }
+
+    return id;
+}
+
+function validateSongId(value) {
+    return validateId(
+        value,
+        'Identifiant de chanson',
+        'INVALID_SONG_ID'
+    );
+}
+
+function validateArtistId(value) {
+    return validateId(
+        value,
+        'Identifiant d’artiste',
+        'INVALID_ARTIST_ID'
+    );
+}
+
+function normalizeText(value) {
+    return typeof value === 'string'
+        ? value.trim()
+        : '';
+}
+
+function validateDate(value) {
+    const date = normalizeText(value);
+
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+        throw new ApiError(
+            'La date doit respecter le format AAAA-MM-JJ.',
+            { code: 'INVALID_DATE' }
+        );
+    }
+
+    const parsedDate = new Date(
+        `${date}T00:00:00.000Z`
+    );
+
+    if (
+        Number.isNaN(parsedDate.getTime()) ||
+        parsedDate.toISOString().slice(0, 10) !== date
+    ) {
+        throw new ApiError(
+            'La date est invalide.',
+            { code: 'INVALID_DATE' }
+        );
+    }
+
+    return date;
+}
+
+// ==========================================
+// 2. NORMALISATION DES CHANSONS
+// ==========================================
+
+export function normalizeApiSong(
+    song,
+    fallbackArtist = null
+) {
+    if (
+        !song ||
+        typeof song !== 'object' ||
+        Array.isArray(song)
+    ) {
+        throw new ApiError(
+            'Les données de la chanson sont invalides.',
+            { code: 'INVALID_RESPONSE' }
+        );
+    }
+
+    const id = Number(song.id);
+
+    if (
+        !Number.isSafeInteger(id) ||
+        id <= 0
+    ) {
+        throw new ApiError(
+            'La chanson retournée possède un identifiant invalide.',
+            { code: 'INVALID_RESPONSE' }
+        );
+    }
+
+    const rawArtistId =
+        song.artistId ??
+        song.artist_id ??
+        fallbackArtist?.id ??
+        null;
+
+    const parsedArtistId = Number(rawArtistId);
+
+    const artistId =
+        Number.isSafeInteger(parsedArtistId) &&
+        parsedArtistId > 0
+            ? parsedArtistId
+            : null;
+
+    const artist =
+        normalizeText(song.artist) ||
+        normalizeText(song.artistName) ||
+        normalizeText(song.artist_name) ||
+        normalizeText(fallbackArtist?.name) ||
+        'Artiste inconnu';
+
+    const coverUri =
+        normalizeText(song.coverUri) ||
+        normalizeText(song.cover_uri) ||
+        normalizeText(song.cover) ||
+        normalizeText(song.image) ||
+        null;
+
+    const audioUrl =
+        normalizeText(song.audioUrl) ||
+        normalizeText(song.audio_url) ||
+        null;
+
+    const rawDuration = Number(song.duration);
+
+    const duration =
+        Number.isFinite(rawDuration) &&
+        rawDuration >= 0
+            ? rawDuration
+            : 0;
+
+    const category =
+        normalizeText(song.category)
+            .toLowerCase() || null;
+
+    const rawIsActive =
+        song.isActive ??
+        song.is_active ??
+        true;
+
+    const isActive = ![
+        false,
+        0,
+        '0',
+        'false',
+    ].includes(rawIsActive);
+
+    return {
+        ...song,
+
+        id,
+
+        externalId:
+            song.externalId ??
+            song.external_id ??
+            null,
+
+        source:
+            normalizeText(song.source) ||
+            'UNKNOWN',
+
+        artistId,
+        artist,
+        artistName: artist,
+
+        title:
+            normalizeText(song.title) ||
+            'Titre inconnu',
+
+        duration,
+
+        coverUri,
+        cover: coverUri,
+        image: coverUri,
+
+        audioUrl,
+
+        category,
+
+        releaseDate:
+            song.releaseDate ??
+            song.release_date ??
+            null,
+
+        createdAt:
+            song.createdAt ??
+            song.created_at ??
+            null,
+
+        isActive,
+    };
+}
+
+function normalizeSongList(rows) {
+    if (!Array.isArray(rows)) {
+        throw new ApiError(
+            'Le catalogue musical retourné est invalide.',
+            { code: 'INVALID_RESPONSE' }
+        );
+    }
+
+    const songsById = new Map();
+
+    for (const row of rows) {
+        const song = normalizeApiSong(row);
+
+        if (song.isActive) {
+            songsById.set(song.id, song);
+        }
+    }
+
+    return Array.from(songsById.values());
+}
+
+// ==========================================
+// 3. RÉCUPÉRER LE CATALOGUE MUSICAL
 // ==========================================
 
 export async function fetchSongs(options = {}) {
-    // Compatibilité avec les anciens appels.
     const safeOptions =
-        options && typeof options === 'object'
+        options &&
+        typeof options === 'object' &&
+        !Array.isArray(options)
             ? options
             : { category: options };
 
     const {
+        token,
         search = '',
         artistId = null,
         category = null,
     } = safeOptions;
 
+    const validToken = validateToken(token);
+
     const query = {};
 
-    // Recherche par titre ou artiste.
-    if (typeof search === 'string' && search.trim()) {
-        query.search = search.trim();
+    const normalizedSearch =
+        normalizeText(search);
+
+    if (normalizedSearch) {
+        query.search = normalizedSearch;
     }
 
-    // Filtrage par artiste.
-    if (artistId != null && artistId !== '') {
-        const parsedArtistId = Number(artistId);
-
-        if (
-            !Number.isInteger(parsedArtistId) ||
-            parsedArtistId <= 0
-        ) {
-            throw new ApiError(
-                'Identifiant d’artiste invalide.',
-                { code: 'INVALID_ARTIST_ID' }
-            );
-        }
-
-        query.artistId = parsedArtistId;
+    if (
+        artistId !== null &&
+        artistId !== undefined &&
+        artistId !== ''
+    ) {
+        query.artistId =
+            validateArtistId(artistId);
     }
 
-    // Filtrage par catégorie musicale.
-    if (category && String(category).trim()) {
-        query.category = String(category)
-            .trim()
-            .toLowerCase();
-    }
-
-    const songs = await api.get('/songs', {
+    const rows = await api.get('/songs', {
+        token: validToken,
         query,
     });
 
-    // Vérifier le format retourné par le backend.
-    if (!Array.isArray(songs)) {
-        throw new ApiError(
-            'Le catalogue musical retourné est invalide.',
-            { code: 'INVALID_RESPONSE' }
+    let songs = normalizeSongList(rows);
+
+    // Le backend actuel ne supporte plus
+    // le paramètre category.
+    //
+    // Si des catégories sont retournées
+    // ultérieurement, le filtrage local
+    // fonctionnera automatiquement.
+
+    const normalizedCategory =
+        normalizeText(category).toLowerCase();
+
+    if (
+        normalizedCategory &&
+        normalizedCategory !== 'all' &&
+        normalizedCategory !== 'toutes'
+    ) {
+        songs = songs.filter(
+            (song) =>
+                song.category === normalizedCategory
         );
     }
 
@@ -69,43 +327,41 @@ export async function fetchSongs(options = {}) {
 }
 
 // ==========================================
-// 2. RÉCUPÉRER UNE CHANSON PAR SON ID
+// 4. RÉCUPÉRER UNE CHANSON PAR SON ID
 // ==========================================
 
-export async function fetchSongById(id) {
-    const songId = Number(id);
+export async function fetchSongById(
+    id,
+    options = {}
+) {
+    const songId = validateSongId(id);
 
-    if (
-        !Number.isInteger(songId) ||
-        songId <= 0
-    ) {
-        throw new ApiError(
-            'Identifiant de chanson invalide.',
-            { code: 'INVALID_SONG_ID' }
-        );
-    }
+    const token = validateToken(
+        typeof options === 'string'
+            ? options
+            : options?.token
+    );
 
     try {
-        const song = await api.get(
-            `/songs/${encodeURIComponent(songId)}`
+        const row = await api.get(
+            `/songs/${encodeURIComponent(songId)}`,
+            { token }
         );
 
-        if (
-            !song ||
-            typeof song !== 'object' ||
-            Array.isArray(song) ||
-            song.id == null
-        ) {
+        const song = normalizeApiSong(row);
+
+        if (song.id !== songId) {
             throw new ApiError(
-                'Les données de la chanson sont invalides.',
+                'La chanson retournée ne correspond pas à la demande.',
                 { code: 'INVALID_RESPONSE' }
             );
         }
 
-        return song;
+        return song.isActive
+            ? song
+            : null;
 
     } catch (error) {
-        // Conserver le comportement de l'ancien service.
         if (isNotFoundError(error)) {
             return null;
         }
@@ -115,25 +371,114 @@ export async function fetchSongById(id) {
 }
 
 // ==========================================
-// 3. RECHERCHER DES CHANSONS
+// 5. RECHERCHER DES CHANSONS
 // ==========================================
 
-export async function searchSongs(search) {
-    return fetchSongs({ search });
+export async function searchSongs(
+    search,
+    options = {}
+) {
+    return fetchSongs({
+        ...options,
+        search,
+    });
 }
 
 // ==========================================
-// 4. CHANSONS PAR CATÉGORIE
+// 6. CHANSONS PAR CATÉGORIE
 // ==========================================
 
-export async function fetchSongsByCategory(category) {
-    return fetchSongs({ category });
+export async function fetchSongsByCategory(
+    category,
+    options = {}
+) {
+    return fetchSongs({
+        ...options,
+        category,
+    });
 }
 
 // ==========================================
-// 5. CHANSONS PAR ARTISTE
+// 7. CHANSONS PAR ARTISTE
 // ==========================================
 
-export async function fetchSongsByArtist(artistId) {
-    return fetchSongs({ artistId });
+export async function fetchSongsByArtist(
+    artistId,
+    options = {}
+) {
+    return fetchSongs({
+        ...options,
+        artistId,
+    });
+}
+
+// ==========================================
+// 8. FILTRES AVANCÉS
+// ==========================================
+
+export async function filterSongs({
+    token,
+    title = '',
+    artistId = null,
+    source = '',
+    releaseDate = null,
+    durationMax = null,
+} = {}) {
+    const validToken = validateToken(token);
+
+    const query = {};
+
+    const normalizedTitle =
+        normalizeText(title);
+
+    if (normalizedTitle) {
+        query.title = normalizedTitle;
+    }
+
+    if (
+        artistId !== null &&
+        artistId !== undefined &&
+        artistId !== ''
+    ) {
+        query.artistId =
+            validateArtistId(artistId);
+    }
+
+    const normalizedSource =
+        normalizeText(source).toUpperCase();
+
+    if (normalizedSource) {
+        query.source = normalizedSource;
+    }
+
+    if (
+        releaseDate !== null &&
+        releaseDate !== undefined &&
+        releaseDate !== ''
+    ) {
+        query.releaseDate =
+            validateDate(releaseDate);
+    }
+
+    if (
+        durationMax !== null &&
+        durationMax !== undefined &&
+        durationMax !== ''
+    ) {
+        query.durationMax = validateId(
+            durationMax,
+            'Durée maximale',
+            'INVALID_DURATION'
+        );
+    }
+
+    const rows = await api.get(
+        '/songs/filter',
+        {
+            token: validToken,
+            query,
+        }
+    );
+
+    return normalizeSongList(rows);
 }

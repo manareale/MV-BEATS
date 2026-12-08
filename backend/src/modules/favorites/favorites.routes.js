@@ -1,7 +1,7 @@
 import { Router } from 'express';
-import { requireAuth } from '../middleware/auth.js';
-import { requireProfile } from '../middleware/profile.js';
-import { getFavorites, addFavorite, removeFavorite } from '../controllers/favorites.controller.js';
+import { requireAuth } from '../../middleware/auth.js';
+import { requireProfile } from '../../middleware/profile.js';
+import { getFavorites, addFavorite, removeFavorite } from './favorites.controller.js';
 
 const router = Router();
 router.use(requireAuth, requireProfile);

@@ -1,3 +1,4 @@
+
 import { useState, useMemo } from 'react';
 
 import {
@@ -13,6 +14,10 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
+
+import Animated, {
+    FadeInDown,
+} from 'react-native-reanimated';
 
 // Contextes
 import { useTheme } from '../../contexts/ThemeContext';
@@ -88,7 +93,8 @@ const CATEGORIES = [
 // ==========================================
 
 // Normaliser le texte pour faciliter la recherche.
-// Ignore les majuscules, les espaces et les accents.
+// Ignore les majuscules, les espaces aux extrémités
+// et les accents.
 const normalizeText = (value) => {
     return String(value ?? '')
         .trim()
@@ -112,6 +118,20 @@ const getCategoryKey = (category) => {
 
     return normalizeText(value);
 };
+
+// ==========================================
+// ANIMATIONS DES CHANSONS
+// ==========================================
+
+// Préparer les animations en dehors du composant
+// pour éviter de les recréer à chaque rendu.
+const SONG_ENTERING_ANIMATIONS = Array.from(
+    { length: 6 },
+    (_, index) =>
+        FadeInDown
+            .duration(500)
+            .delay(index * 100)
+);
 
 // ==========================================
 // ÉCRAN EXPLORER
@@ -143,7 +163,10 @@ export default function ExplorerScreen() {
         refreshCatalog,
     } = useLibrary();
 
-    const styles = createStyles(colors);
+    const styles = useMemo(
+        () => createStyles(colors),
+        [colors]
+    );
 
     // ======================================
     // ÉTATS DU CATALOGUE
@@ -328,6 +351,38 @@ export default function ExplorerScreen() {
         );
 
     };
+
+    // ======================================
+    // AFFICHAGE ANIMÉ D'UNE CHANSON
+    // ======================================
+
+    const renderSongItem = ({ item, index }) => (
+
+        <Animated.View
+            entering={
+                SONG_ENTERING_ANIMATIONS[
+                    Math.min(index, 5)
+                ]
+            }
+        >
+
+            <SongCard
+
+                song={item}
+
+                onPress={() =>
+                    handleSongPress(item)
+                }
+
+                onPlay={() =>
+                    handlePlaySong(item)
+                }
+
+            />
+
+        </Animated.View>
+
+    );
 
     // ======================================
     // EN-TÊTE DU CATALOGUE
@@ -810,24 +865,8 @@ export default function ExplorerScreen() {
                     String(song.id)
                 }
 
-                // Affichage d'une chanson.
-                renderItem={({ item }) => (
-
-                    <SongCard
-
-                        song={item}
-
-                        onPress={() =>
-                            handleSongPress(item)
-                        }
-
-                        onPlay={() =>
-                            handlePlaySong(item)
-                        }
-
-                    />
-
-                )}
+                // Affichage animé des chansons.
+                renderItem={renderSongItem}
 
                 // En-tête : recherche, catégories et artistes.
                 ListHeaderComponent={renderHeader()}

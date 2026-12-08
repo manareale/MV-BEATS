@@ -1,4 +1,4 @@
-import * as favoritesService from '../services/favorites.service.js';
+import * as favoritesService from './favorites.service.js';
 
 export async function getFavorites(req, res, next) {
   try {

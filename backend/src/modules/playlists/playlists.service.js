@@ -1,4 +1,4 @@
-import pool from '../config/database.js';
+import pool from '../../config/database.js';
 
 export async function listPlaylists(profileId, lastSync) {
   let sql = `

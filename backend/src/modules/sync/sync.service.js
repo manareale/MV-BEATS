@@ -1,6 +1,6 @@
-import pool from '../config/database.js';
-import * as favoritesService from './favorites.service.js';
-import * as playlistsService from './playlists.service.js';
+import pool from '../../config/database.js';
+import * as favoritesService from '../favorites/favorites.service.js';
+import * as playlistsService from '../playlists/playlists.service.js';
 
 export async function pushOperations(profileId, operations = []) {
   const results = [];

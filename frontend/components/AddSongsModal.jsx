@@ -29,6 +29,13 @@ import EmptyState from './EmptyState';
 // FONCTIONS UTILITAIRES
 // ==========================================
 
+const normalizeText = (value) =>
+    String(value ?? '')
+        .trim()
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '');
+
 const getArtistName = (song) => {
     return (
         song.artist?.name ||
@@ -74,56 +81,73 @@ export default function AddSongsModal({
     const {
         catalogSongs,
         catalogLoading,
+        catalogLoaded,
+        catalogRefreshing,
         catalogError,
         refreshCatalog,
+
+        libraryLoading,
+        libraryLoaded,
+        libraryError,
+        refreshLibrary,
+
+        getPlaylistById,
         addSongToPlaylist,
         isSongInPlaylist,
         getPlaylistSongs,
     } = useLibrary();
 
-    const styles = createStyles(colors);
+    const styles = useMemo(
+        () => createStyles(colors),
+        [colors]
+    );
 
     // ==========================================
-    // ÉTATS
+    // ETATS
     // ==========================================
 
-    const [searchQuery, setSearchQuery] = useState('');
+    const [searchQuery, setSearchQuery] =
+        useState('');
 
-    // Chansons en cours d'ajout
-    const [pendingIds, setPendingIds] = useState([]);
+    const [pendingIds, setPendingIds] =
+        useState([]);
 
-    // Pochettes dont le chargement a échoué
-    const [failedImages, setFailedImages] = useState({});
+    const [failedImages, setFailedImages] =
+        useState({});
 
-    // Protection contre les doubles clics rapides
+    // Protection contre les doubles clics
     const pendingRef = useRef(new Set());
 
-    // Sécuriser le catalogue
-    const songs = Array.isArray(catalogSongs)
-        ? catalogSongs
-        : [];
-
     // ==========================================
-    // RECHERCHE
+    // CATALOGUE LOCAL
     // ==========================================
 
-    const normalizedQuery = searchQuery
-        .trim()
-        .toLowerCase();
+    const songs = useMemo(() => {
+        if (!Array.isArray(catalogSongs)) {
+            return [];
+        }
+
+        return catalogSongs.filter(
+            (song) =>
+                song?.id != null &&
+                song.isActive !== false
+        );
+    }, [catalogSongs]);
+
+    // ==========================================
+    // RECHERCHE LOCALE
+    // ==========================================
+
+    const normalizedQuery =
+        normalizeText(searchQuery);
 
     const filteredSongs = useMemo(() => {
         return songs.filter((song) => {
-            if (song?.id == null) {
-                return false;
-            }
+            const title =
+                normalizeText(song.title);
 
-            const title = String(
-                song.title || ''
-            ).toLowerCase();
-
-            const artist = String(
-                getArtistName(song)
-            ).toLowerCase();
+            const artist =
+                normalizeText(getArtistName(song));
 
             return (
                 title.includes(normalizedQuery) ||
@@ -133,24 +157,36 @@ export default function AddSongsModal({
     }, [songs, normalizedQuery]);
 
     // ==========================================
-    // COMPTEUR DE LA PLAYLIST
+    // PLAYLIST ACTIVE
     // ==========================================
 
-    const playlistSongs =
+    const playlist =
         playlistId != null
+            ? getPlaylistById(playlistId)
+            : null;
+
+    const playlistAvailable =
+        Boolean(playlist);
+
+    const playlistSongs =
+        playlistAvailable
             ? getPlaylistSongs(playlistId)
             : [];
 
-    const totalSongs = Array.isArray(playlistSongs)
-        ? playlistSongs.length
-        : 0;
+    const totalSongs =
+        Array.isArray(playlistSongs)
+            ? playlistSongs.length
+            : 0;
+
+    const isAdding =
+        pendingIds.length > 0;
 
     // ==========================================
     // FERMETURE DU MODAL
     // ==========================================
 
     const handleClose = () => {
-        // Attendre la fin des ajouts en cours
+        // Ne pas fermer pendant une ecriture SQLite
         if (pendingRef.current.size > 0) {
             return;
         }
@@ -158,7 +194,21 @@ export default function AddSongsModal({
         setSearchQuery('');
         setFailedImages({});
 
-        onClose();
+        onClose?.();
+    };
+
+    // ==========================================
+    // ACTUALISATION DU CATALOGUE
+    // ==========================================
+
+    const handleRefresh = async () => {
+        if (catalogLoading || isAdding) {
+            return;
+        }
+
+        setFailedImages({});
+
+        await refreshCatalog();
     };
 
     // ==========================================
@@ -166,7 +216,11 @@ export default function AddSongsModal({
     // ==========================================
 
     const handleAddSong = async (song) => {
-        if (playlistId == null || song?.id == null) {
+        if (
+            playlistId == null ||
+            !playlistAvailable ||
+            song?.id == null
+        ) {
             return;
         }
 
@@ -174,7 +228,10 @@ export default function AddSongsModal({
 
         // Empêcher les doublons
         if (
-            isSongInPlaylist(playlistId, song.id) ||
+            isSongInPlaylist(
+                playlistId,
+                song.id
+            ) ||
             pendingRef.current.has(songKey)
         ) {
             return;
@@ -188,30 +245,46 @@ export default function AddSongsModal({
         ]);
 
         try {
-            // Envoyer la chanson complète au contexte
-            // Compatible avec une opération asynchrone
-            const result = await addSongToPlaylist(
-                playlistId,
-                song
-            );
+            // Le contexte enregistre la chanson
+            // et l'operation de synchronisation
+            // dans SQLite.
 
-            if (result?.success === false) {
+            const result =
+                await addSongToPlaylist(
+                    playlistId,
+                    song
+                );
+
+            if (!result?.success) {
                 Alert.alert(
                     'Ajout impossible',
-                    result.message ||
+                    result?.message ||
                     "Impossible d'ajouter cette chanson."
+                );
+
+                return;
+            }
+
+            // L'ecriture peut avoir reussi meme
+            // si le rechargement React a echoue.
+
+            if (result.warning) {
+                Alert.alert(
+                    'Chanson enregistrée',
+                    result.warning
                 );
             }
 
         } catch (error) {
             console.warn(
-                'Erreur ajout chanson :',
+                '[AddSongsModal] Erreur :',
                 error
             );
 
             Alert.alert(
                 'Erreur',
-                "Impossible d'ajouter la chanson à la playlist."
+                error?.message ||
+                "Impossible d'ajouter la chanson."
             );
 
         } finally {
@@ -232,10 +305,11 @@ export default function AddSongsModal({
     const renderSong = ({ item: song }) => {
         const songKey = String(song.id);
 
-        const alreadyAdded = isSongInPlaylist(
-            playlistId,
-            song.id
-        );
+        const alreadyAdded =
+            isSongInPlaylist(
+                playlistId,
+                song.id
+            );
 
         const isPending =
             pendingIds.includes(songKey);
@@ -243,11 +317,13 @@ export default function AddSongsModal({
         const disabled =
             alreadyAdded ||
             isPending ||
-            playlistId == null;
+            !playlistAvailable;
 
-        const coverUri = getCoverUri(song);
+        const coverUri =
+            getCoverUri(song);
 
-        const imageKey = `${songKey}-${coverUri}`;
+        const imageKey =
+            `${songKey}-${coverUri}`;
 
         const hasImage =
             Boolean(coverUri) &&
@@ -257,16 +333,19 @@ export default function AddSongsModal({
             <View style={styles.songCard}>
 
                 {/* Pochette musicale */}
+
                 {hasImage ? (
                     <Image
                         source={{ uri: coverUri }}
                         style={styles.songImage}
                         resizeMode="cover"
                         onError={() =>
-                            setFailedImages((previous) => ({
-                                ...previous,
-                                [imageKey]: true,
-                            }))
+                            setFailedImages(
+                                (previous) => ({
+                                    ...previous,
+                                    [imageKey]: true,
+                                })
+                            )
                         }
                     />
                 ) : (
@@ -279,7 +358,8 @@ export default function AddSongsModal({
                     </View>
                 )}
 
-                {/* Informations de la chanson */}
+                {/* Informations */}
+
                 <View style={styles.songInfo}>
 
                     <Text
@@ -311,14 +391,24 @@ export default function AddSongsModal({
                 </View>
 
                 {/* Bouton d'ajout */}
+
                 <Pressable
                     style={({ pressed }) => [
                         styles.addButton,
                         {
-                            opacity: pressed ? 0.6 : 1,
+                            opacity:
+                                pressed
+                                    ? 0.6
+                                    : disabled &&
+                                      !alreadyAdded &&
+                                      !isPending
+                                        ? 0.5
+                                        : 1,
                         },
                     ]}
-                    onPress={() => handleAddSong(song)}
+                    onPress={() =>
+                        handleAddSong(song)
+                    }
                     disabled={disabled}
                     accessibilityRole="button"
                     accessibilityLabel={
@@ -356,11 +446,14 @@ export default function AddSongsModal({
     };
 
     // ==========================================
-    // CHARGEMENT, ERREURS ET ÉTATS VIDES
+    // CHARGEMENT ET ETATS VIDES
     // ==========================================
 
     const renderEmptyState = () => {
-        if (catalogLoading) {
+        if (
+            catalogLoading &&
+            songs.length === 0
+        ) {
             return (
                 <LoadingState
                     count={4}
@@ -369,18 +462,30 @@ export default function AddSongsModal({
             );
         }
 
-        if (catalogError && songs.length === 0) {
+        if (
+            catalogError &&
+            songs.length === 0
+        ) {
             return (
                 <ErrorState
                     icon="cloud-offline-outline"
                     title="Catalogue indisponible"
-                    message="Impossible de charger les chansons."
-                    buttonText="Réessayer"
-                    onRetry={
-                        typeof refreshCatalog === 'function'
-                            ? refreshCatalog
-                            : undefined
+                    message={
+                        catalogError ||
+                        'Impossible de charger les chansons.'
                     }
+                    buttonText="Réessayer"
+                    onRetry={handleRefresh}
+                    isRetrying={catalogLoading}
+                />
+            );
+        }
+
+        if (!catalogLoaded) {
+            return (
+                <LoadingState
+                    count={4}
+                    message="Initialisation du catalogue..."
                 />
             );
         }
@@ -392,11 +497,7 @@ export default function AddSongsModal({
                     title="Catalogue vide"
                     message="Aucune chanson disponible actuellement."
                     buttonText="Actualiser"
-                    onPress={
-                        typeof refreshCatalog === 'function'
-                            ? refreshCatalog
-                            : undefined
-                    }
+                    onPress={handleRefresh}
                 />
             );
         }
@@ -412,7 +513,230 @@ export default function AddSongsModal({
         );
     };
 
-    const isAdding = pendingIds.length > 0;
+    // ==========================================
+    // CONTENU PRINCIPAL
+    // ==========================================
+
+    const renderContent = () => {
+        // Attendre le chargement SQLite initial
+
+        if (
+            !libraryLoaded &&
+            !libraryError
+        ) {
+            return (
+                <View style={styles.stateContainer}>
+                    <LoadingState
+                        count={4}
+                        message="Chargement de la playlist..."
+                    />
+                </View>
+            );
+        }
+
+        // Erreur de lecture SQLite
+
+        if (
+            libraryError &&
+            !playlistAvailable
+        ) {
+            return (
+                <View style={styles.stateContainer}>
+                    <ErrorState
+                        icon="alert-circle-outline"
+                        title="Bibliothèque indisponible"
+                        message={libraryError}
+                        buttonText="Réessayer"
+                        onRetry={refreshLibrary}
+                        isRetrying={libraryLoading}
+                    />
+                </View>
+            );
+        }
+
+        // Playlist supprimee ou introuvable
+
+        if (!playlistAvailable) {
+            return (
+                <View style={styles.stateContainer}>
+                    <EmptyState
+                        icon="albums-outline"
+                        title="Playlist introuvable"
+                        message="Cette playlist n'est plus disponible."
+                        buttonText="Fermer"
+                        onPress={handleClose}
+                    />
+                </View>
+            );
+        }
+
+        return (
+            <>
+
+                {/* Barre de recherche */}
+
+                <View style={styles.searchContainer}>
+
+                    <Ionicons
+                        name="search-outline"
+                        size={23}
+                        color={colors.textSecondary}
+                    />
+
+                    <TextInput
+                        style={styles.searchInput}
+                        value={searchQuery}
+                        onChangeText={setSearchQuery}
+                        placeholder="Rechercher une chanson..."
+                        placeholderTextColor={
+                            colors.textSecondary
+                        }
+                        autoCapitalize="none"
+                        autoCorrect={false}
+                        accessibilityLabel="Rechercher une chanson"
+                    />
+
+                    {searchQuery.length > 0 && (
+                        <Pressable
+                            onPress={() =>
+                                setSearchQuery('')
+                            }
+                            style={styles.clearButton}
+                            accessibilityRole="button"
+                            accessibilityLabel="Effacer la recherche"
+                        >
+                            <Ionicons
+                                name="close-circle"
+                                size={22}
+                                color={colors.textSecondary}
+                            />
+                        </Pressable>
+                    )}
+
+                </View>
+
+                {/* Compteur dynamique */}
+
+                <Text style={styles.counter}>
+                    {totalSongs}{' '}
+                    {totalSongs === 1
+                        ? 'chanson'
+                        : 'chansons'} dans la playlist
+                </Text>
+
+                {/* Avertissement du catalogue */}
+
+                {catalogError && songs.length > 0 && (
+                    <View style={styles.warningContainer}>
+
+                        <Ionicons
+                            name="cloud-offline-outline"
+                            size={22}
+                            color={colors.textSecondary}
+                        />
+
+                        <Text style={styles.warningText}>
+                            Actualisation impossible.
+                            Catalogue local disponible.
+                        </Text>
+
+                        <Pressable
+                            onPress={handleRefresh}
+                            disabled={
+                                catalogLoading ||
+                                isAdding
+                            }
+                            accessibilityRole="button"
+                            accessibilityLabel="Actualiser le catalogue"
+                        >
+                            <Ionicons
+                                name="refresh-outline"
+                                size={23}
+                                color={colors.primary}
+                            />
+                        </Pressable>
+
+                    </View>
+                )}
+
+                {/* Avertissement SQLite */}
+
+                {libraryError && (
+                    <View style={styles.warningContainer}>
+
+                        <Ionicons
+                            name="alert-circle-outline"
+                            size={22}
+                            color={colors.textSecondary}
+                        />
+
+                        <Text style={styles.warningText}>
+                            {libraryError}
+                        </Text>
+
+                        <Pressable
+                            onPress={refreshLibrary}
+                            disabled={
+                                libraryLoading ||
+                                isAdding
+                            }
+                            accessibilityRole="button"
+                            accessibilityLabel="Actualiser la bibliothèque"
+                        >
+                            <Ionicons
+                                name="refresh-outline"
+                                size={23}
+                                color={colors.primary}
+                            />
+                        </Pressable>
+
+                    </View>
+                )}
+
+                {/* Nombre de resultats */}
+
+                {songs.length > 0 && (
+                    <Text style={styles.resultCount}>
+                        {filteredSongs.length}{' '}
+                        {filteredSongs.length === 1
+                            ? 'chanson disponible'
+                            : 'chansons disponibles'}
+                    </Text>
+                )}
+
+                {/* Catalogue musical */}
+
+                <FlatList
+                    style={styles.list}
+                    data={filteredSongs}
+                    keyExtractor={(song) =>
+                        String(song.id)
+                    }
+                    renderItem={renderSong}
+                    extraData={{
+                        pendingIds,
+                        failedImages,
+                        playlistSongs,
+                    }}
+                    contentContainerStyle={
+                        styles.listContent
+                    }
+                    keyboardShouldPersistTaps="handled"
+                    showsVerticalScrollIndicator={false}
+                    ListEmptyComponent={renderEmptyState}
+                    refreshing={
+                        catalogRefreshing ||
+                        false
+                    }
+                    onRefresh={handleRefresh}
+                    initialNumToRender={10}
+                    maxToRenderPerBatch={10}
+                    windowSize={7}
+                />
+
+            </>
+        );
+    };
 
     // ==========================================
     // INTERFACE PRINCIPALE
@@ -428,7 +752,8 @@ export default function AddSongsModal({
 
             <SafeAreaView style={styles.container}>
 
-                {/* En-tête */}
+                {/* En-tete */}
+
                 <View style={styles.header}>
 
                     <Pressable
@@ -454,110 +779,20 @@ export default function AddSongsModal({
 
                 </View>
 
-                {/* Barre de recherche */}
-                <View style={styles.searchContainer}>
-
-                    <Ionicons
-                        name="search-outline"
-                        size={23}
-                        color={colors.textSecondary}
-                    />
-
-                    <TextInput
-                        style={styles.searchInput}
-                        value={searchQuery}
-                        onChangeText={setSearchQuery}
-                        placeholder="Rechercher une chanson..."
-                        placeholderTextColor={
-                            colors.textSecondary
-                        }
-                        autoCapitalize="none"
-                        autoCorrect={false}
-                        accessibilityLabel="Rechercher une chanson"
-                    />
-
-                    {searchQuery.length > 0 && (
-                        <Pressable
-                            onPress={() => setSearchQuery('')}
-                            style={styles.clearButton}
-                            accessibilityRole="button"
-                            accessibilityLabel="Effacer la recherche"
-                        >
-                            <Ionicons
-                                name="close-circle"
-                                size={22}
-                                color={colors.textSecondary}
-                            />
-                        </Pressable>
-                    )}
-
-                </View>
-
-                {/* Compteur dynamique */}
-                <Text style={styles.counter}>
-                    {totalSongs}{' '}
-                    {totalSongs === 1
-                        ? 'chanson'
-                        : 'chansons'} dans la playlist
-                </Text>
-
-                {/* Avertissement si le catalogue
-                    précédent reste disponible */}
-                {catalogError && songs.length > 0 && (
-                    <View style={styles.warningContainer}>
-
-                        <Ionicons
-                            name="cloud-offline-outline"
-                            size={22}
-                            color={colors.textSecondary}
-                        />
-
-                        <Text style={styles.warningText}>
-                            Actualisation impossible.
-                            Catalogue précédemment chargé.
-                        </Text>
-
-                    </View>
-                )}
-
-                {/* Nombre de résultats */}
-                {!catalogLoading && songs.length > 0 && (
-                    <Text style={styles.resultCount}>
-                        {filteredSongs.length}{' '}
-                        {filteredSongs.length === 1
-                            ? 'chanson disponible'
-                            : 'chansons disponibles'}
-                    </Text>
-                )}
-
-                {/* Catalogue musical */}
-                <FlatList
-                    style={styles.list}
-                    data={filteredSongs}
-                    keyExtractor={(song) => String(song.id)}
-                    renderItem={renderSong}
-                    extraData={{
-                        pendingIds,
-                        failedImages,
-                        playlistSongs,
-                    }}
-                    contentContainerStyle={styles.listContent}
-                    keyboardShouldPersistTaps="handled"
-                    showsVerticalScrollIndicator={false}
-                    ListEmptyComponent={renderEmptyState}
-                    initialNumToRender={10}
-                    maxToRenderPerBatch={10}
-                    windowSize={7}
-                />
+                {renderContent()}
 
                 {/* Pied de page */}
+
                 <View style={styles.footer}>
 
                     <Pressable
                         style={[
                             styles.finishButton,
                             {
-                                opacity: isAdding ? 0.5 : 1,
+                                opacity:
+                                    isAdding
+                                        ? 0.5
+                                        : 1,
                             },
                         ]}
                         onPress={handleClose}
@@ -565,6 +800,7 @@ export default function AddSongsModal({
                         accessibilityRole="button"
                         accessibilityState={{
                             disabled: isAdding,
+                            busy: isAdding,
                         }}
                     >
 
@@ -609,7 +845,14 @@ const createStyles = (colors) =>
             backgroundColor: colors.background,
         },
 
-        // En-tête
+        stateContainer: {
+            flex: 1,
+            justifyContent: 'center',
+            paddingHorizontal: 20,
+        },
+
+        // En-tete
+
         header: {
             flexDirection: 'row',
             alignItems: 'center',
@@ -633,6 +876,7 @@ const createStyles = (colors) =>
         },
 
         // Recherche
+
         searchContainer: {
             flexDirection: 'row',
             alignItems: 'center',
@@ -662,6 +906,7 @@ const createStyles = (colors) =>
         },
 
         // Compteurs
+
         counter: {
             color: colors.textSecondary,
             fontSize: 14,
@@ -678,6 +923,7 @@ const createStyles = (colors) =>
         },
 
         // Catalogue
+
         list: {
             flex: 1,
         },
@@ -689,6 +935,7 @@ const createStyles = (colors) =>
         },
 
         // Carte chanson
+
         songCard: {
             flexDirection: 'row',
             alignItems: 'center',
@@ -750,7 +997,8 @@ const createStyles = (colors) =>
             justifyContent: 'center',
         },
 
-        // Avertissement réseau
+        // Avertissements
+
         warningContainer: {
             flexDirection: 'row',
             alignItems: 'center',
@@ -772,6 +1020,7 @@ const createStyles = (colors) =>
         },
 
         // Pied de page
+
         footer: {
             padding: 20,
             borderTopWidth: 1,

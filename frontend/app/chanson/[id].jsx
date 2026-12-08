@@ -1,4 +1,4 @@
-import { useEffect, useState, useMemo } from 'react';
+import { useEffect, useState, useMemo, useRef } from 'react';
 
 import {
     View,
@@ -16,6 +16,7 @@ import { useRouter, useLocalSearchParams } from 'expo-router';
 
 // Contextes
 import { useTheme } from '../../contexts/ThemeContext';
+import { useAuth } from '../../contexts/AuthContext';
 import { usePlayer } from '../../contexts/PlayerContext';
 import { useLibrary } from '../../contexts/LibraryContext';
 
@@ -25,8 +26,9 @@ import SelectPlaylistModal from '../../components/SelectPlaylistModal';
 import ErrorState from '../../components/ErrorState';
 import LoadingState from '../../components/LoadingState';
 
-// Service API
+// Services API
 import { fetchSongById } from '../../services/songs.api';
+import { isUnauthorizedError } from '../../services/apiClient';
 
 // ==========================================
 // CATÉGORIES MUSICALES
@@ -44,7 +46,6 @@ const CATEGORY_LABELS = {
     reggae: 'Reggae',
 };
 
-// Convertir la catégorie du backend en texte lisible.
 const formatCategory = (category) => {
 
     if (
@@ -95,7 +96,7 @@ const normalizeSong = (data) => {
             value.trim().length > 0
     )?.trim() ?? null;
 
-    // Récupérer le nom de l'artiste.
+    // Nom de l'artiste.
     const artist =
         data.artist?.name ||
         data.artistName ||
@@ -106,7 +107,7 @@ const normalizeSong = (data) => {
                 : 'Artiste inconnu'
         );
 
-    // Récupérer le nom de l'album.
+    // Nom de l'album.
     const album =
         data.album?.name ||
         data.albumName ||
@@ -117,10 +118,10 @@ const normalizeSong = (data) => {
                 : 'Album inconnu'
         );
 
-    // Normaliser la durée.
+    // Durée de la chanson.
     const duration = Number(data.duration);
 
-    // Récupérer la source audio.
+    // Source audio.
     const audioUrl = [
         data.audioUrl,
         data.audio_url,
@@ -140,6 +141,8 @@ const normalizeSong = (data) => {
             'Titre inconnu',
 
         artist,
+
+        artistName: artist,
 
         artistId:
             data.artistId ??
@@ -161,7 +164,6 @@ const normalizeSong = (data) => {
                 ? Math.max(0, duration)
                 : 0,
 
-        // Catégorie réelle provenant du backend.
         category:
             typeof data.category === 'string'
                 ? data.category.trim().toLowerCase()
@@ -260,12 +262,20 @@ export default function SongDetailScreen() {
 
     const { colors } = useTheme();
 
+    // Session authentifiée.
+    const {
+        token,
+        handleSessionExpired,
+    } = useAuth();
+
+    // Catalogue partagé et données locales.
     const {
         catalogSongs,
         catalogLoading,
         catalogLoaded,
     } = useLibrary();
 
+    // Lecteur musical.
     const {
         currentSong,
         isPlaying,
@@ -275,6 +285,19 @@ export default function SongDetailScreen() {
     } = usePlayer();
 
     const styles = createStyles(colors);
+
+    // Conserver la fonction de gestion de session
+    // sans relancer inutilement les requêtes API.
+    const sessionExpiredRef = useRef(
+        handleSessionExpired
+    );
+
+    useEffect(() => {
+
+        sessionExpiredRef.current =
+            handleSessionExpired;
+
+    }, [handleSessionExpired]);
 
     // ======================================
     // ÉTATS
@@ -301,19 +324,21 @@ export default function SongDetailScreen() {
     ] = useState(false);
 
     // ======================================
-    // RECHERCHE DANS LE CATALOGUE PARTAGÉ
+    // RECHERCHE DANS LE CATALOGUE LOCAL
     // ======================================
 
-    // Rechercher la chanson déjà disponible
-    // dans LibraryContext.
     const cachedSong = useMemo(() => {
 
-        if (songId == null) {
+        if (
+            songId == null ||
+            !Array.isArray(catalogSongs)
+        ) {
             return null;
         }
 
         return catalogSongs.find(
             (item) =>
+                item?.id != null &&
                 String(item.id) === String(songId)
         ) ?? null;
 
@@ -322,7 +347,7 @@ export default function SongDetailScreen() {
         songId,
     ]);
 
-    // Utiliser prioritairement le catalogue.
+    // Priorité aux données locales.
     // Sinon, utiliser la réponse individuelle de l'API.
     const song = useMemo(() => {
 
@@ -331,10 +356,11 @@ export default function SongDetailScreen() {
         }
 
         if (
-            remoteSong &&
-            String(remoteSong.id) === String(songId)
+            remoteSong?.token === token &&
+            remoteSong?.data &&
+            String(remoteSong.data.id) === String(songId)
         ) {
-            return remoteSong;
+            return remoteSong.data;
         }
 
         return null;
@@ -343,15 +369,18 @@ export default function SongDetailScreen() {
         cachedSong,
         remoteSong,
         songId,
+        token,
     ]);
 
     // ======================================
-    // RÉINITIALISATION AU CHANGEMENT DE CHANSON
+    // RÉINITIALISATION
     // ======================================
 
     useEffect(() => {
 
         setRemoteSong(null);
+
+        setLoading(true);
 
         setError(null);
 
@@ -359,10 +388,12 @@ export default function SongDetailScreen() {
 
         setSelectPlaylistVisible(false);
 
-    }, [songId]);
+    }, [
+        songId,
+        token,
+    ]);
 
-    // Réinitialiser l'erreur d'image lorsque
-    // la pochette change.
+    // Réinitialiser l'erreur lorsque la pochette change.
     useEffect(() => {
 
         setImageError(false);
@@ -379,7 +410,23 @@ export default function SongDetailScreen() {
 
         const loadSong = async () => {
 
-            // Vérifier l'identifiant.
+            // ==================================
+            // PRIORITÉ 1 : CATALOGUE LOCAL
+            // ==================================
+
+            if (cachedSong) {
+
+                setError(null);
+
+                setLoading(false);
+
+                return;
+            }
+
+            // ==================================
+            // VALIDATION DE L'IDENTIFIANT
+            // ==================================
+
             if (
                 !songId ||
                 !Number.isSafeInteger(Number(songId)) ||
@@ -396,24 +443,9 @@ export default function SongDetailScreen() {
             }
 
             // ==================================
-            // PRIORITÉ 1 : CATALOGUE PARTAGÉ
-            // ==================================
-
-            if (cachedSong) {
-
-                setError(null);
-
-                setLoading(false);
-
-                return;
-            }
-
-            // ==================================
             // PRIORITÉ 2 : ATTENDRE LE CATALOGUE
             // ==================================
 
-            // Éviter une requête supplémentaire
-            // pendant le chargement initial.
             if (
                 catalogLoading &&
                 !catalogLoaded
@@ -427,7 +459,25 @@ export default function SongDetailScreen() {
             }
 
             // ==================================
-            // PRIORITÉ 3 : APPEL INDIVIDUEL À L'API
+            // VALIDATION DU TOKEN JWT
+            // ==================================
+
+            if (
+                typeof token !== 'string' ||
+                !token.trim()
+            ) {
+
+                setError(
+                    'Vous devez être connecté pour récupérer cette chanson.'
+                );
+
+                setLoading(false);
+
+                return;
+            }
+
+            // ==================================
+            // PRIORITÉ 3 : API REST AUTHENTIFIÉE
             // ==================================
 
             try {
@@ -436,12 +486,17 @@ export default function SongDetailScreen() {
 
                 setError(null);
 
-                // GET /songs/:id
-                const data =
-                    await fetchSongById(songId);
+                // apiClient ajoute automatiquement :
+                // Authorization: Bearer <token>
 
-                // Ignorer la réponse si l'utilisateur
-                // a quitté l'écran entre-temps.
+                const data = await fetchSongById(
+                    songId,
+                    {
+                        token,
+                    }
+                );
+
+                // Ignorer les réponses obsolètes.
                 if (!active) {
                     return;
                 }
@@ -463,7 +518,23 @@ export default function SongDetailScreen() {
                     );
                 }
 
-                setRemoteSong(normalized);
+                // Vérifier que la chanson reçue
+                // correspond à la chanson demandée.
+                if (
+                    Number(normalized.id) !==
+                    Number(songId)
+                ) {
+
+                    throw new Error(
+                        'La chanson reçue ne correspond pas à la chanson demandée.'
+                    );
+                }
+
+                // Associer la réponse à la session actuelle.
+                setRemoteSong({
+                    token,
+                    data: normalized,
+                });
 
             } catch (err) {
 
@@ -471,9 +542,32 @@ export default function SongDetailScreen() {
                     return;
                 }
 
+                // ==================================
+                // SESSION EXPIRÉE
+                // ==================================
+
+                if (isUnauthorizedError(err)) {
+
+                    setRemoteSong(null);
+
+                    setError(
+                        'Votre session a expiré. Veuillez vous reconnecter.'
+                    );
+
+                    sessionExpiredRef.current?.(
+                        token
+                    );
+
+                    return;
+                }
+
+                // ==================================
+                // AUTRES ERREURS
+                // ==================================
+
                 console.warn(
-                    'Erreur chargement chanson :',
-                    err
+                    '[SongDetail] Chargement :',
+                    err?.message
                 );
 
                 setError(
@@ -491,14 +585,16 @@ export default function SongDetailScreen() {
 
         loadSong();
 
-        // Empêcher la modification des états
-        // après le démontage de l'écran.
+        // Ignorer les anciennes requêtes après
+        // un changement de chanson ou de session.
         return () => {
+
             active = false;
         };
 
     }, [
         songId,
+        token,
         reloadKey,
         cachedSong,
         catalogLoading,
@@ -526,8 +622,6 @@ export default function SongDetailScreen() {
     // INFORMATIONS DE LECTURE
     // ======================================
 
-    // Vérifier si la chanson affichée correspond
-    // à celle du lecteur musical.
     const isCurrentSong =
         song?.id != null &&
         currentSong?.id != null &&
@@ -554,7 +648,6 @@ export default function SongDetailScreen() {
     // NAVIGATION ET ACTIONS
     // ======================================
 
-    // Retour à l'écran précédent.
     const handleBack = () => {
 
         if (router.canGoBack()) {
@@ -564,35 +657,42 @@ export default function SongDetailScreen() {
         } else {
 
             router.replace('/explorer');
-
         }
     };
 
     // Lecture, pause ou annulation du chargement.
-    const handlePlay = () => {
+    const handlePlay = async () => {
 
         if (!song || !canPlay) {
             return;
         }
 
-        // Conserver la file de lecture existante.
-        playOrToggle(song);
+        try {
+
+            // Conserver la file de lecture existante.
+            await playOrToggle(song);
+
+        } catch (err) {
+
+            console.warn(
+                '[SongDetail] Lecture :',
+                err?.message
+            );
+        }
     };
 
     // Ouvrir le lecteur complet.
     const handleOpenPlayer = () => {
 
         router.push('/lecteur');
-
     };
 
-    // Ouvrir le modal de sélection des playlists.
+    // Ouvrir le modal des playlists.
     const handleAddToPlaylist = () => {
 
         if (song) {
 
             setSelectPlaylistVisible(true);
-
         }
     };
 
@@ -602,7 +702,6 @@ export default function SongDetailScreen() {
         setSelectPlaylistVisible(false);
 
         router.push('/creer-playlist');
-
     };
 
     // ======================================
@@ -615,61 +714,40 @@ export default function SongDetailScreen() {
 
         <View style={styles.header}>
 
-            {/* Bouton retour */}
             <Pressable
-
                 style={styles.headerButton}
-
                 onPress={handleBack}
-
                 accessibilityRole="button"
-
                 accessibilityLabel="Retour"
-
             >
 
                 <Ionicons
-
                     name="arrow-back"
-
                     size={26}
-
                     color={colors.text}
-
                 />
 
             </Pressable>
 
-            {/* Titre de l'écran */}
             <Text style={styles.headerTitle}>
 
                 Détail chanson
 
             </Text>
 
-            {/* Bouton d'ajout à une playlist */}
             {showAddButton ? (
 
                 <Pressable
-
                     style={styles.headerButton}
-
                     onPress={handleAddToPlaylist}
-
                     accessibilityRole="button"
-
                     accessibilityLabel="Ajouter à une playlist"
-
                 >
 
                     <Ionicons
-
                         name="add-circle-outline"
-
                         size={27}
-
                         color={colors.primary}
-
                     />
 
                 </Pressable>
@@ -681,15 +759,14 @@ export default function SongDetailScreen() {
             )}
 
         </View>
-
     );
 
     // ======================================
     // ÉTAT DE CHARGEMENT
     // ======================================
 
-    // Ne pas masquer une chanson déjà disponible
-    // pendant une actualisation du catalogue.
+    // Ne pas masquer une chanson disponible
+    // pendant l'actualisation du catalogue.
     if (loading && !song) {
 
         return (
@@ -701,19 +778,14 @@ export default function SongDetailScreen() {
                 <View style={styles.stateContainer}>
 
                     <LoadingState
-
                         count={3}
-
                         message="Chargement de la chanson..."
-
                         fullScreen={true}
-
                     />
 
                 </View>
 
             </SafeAreaView>
-
         );
     }
 
@@ -730,26 +802,18 @@ export default function SongDetailScreen() {
                 {renderHeader()}
 
                 <ErrorState
-
                     icon="alert-circle-outline"
-
                     title="Chanson indisponible"
-
                     message={
                         error ||
                         "Cette chanson n'existe pas ou n'est plus disponible."
                     }
-
                     buttonText="Réessayer"
-
                     onRetry={retryLoadSong}
-
                     fullScreen={true}
-
                 />
 
             </SafeAreaView>
-
         );
     }
 
@@ -806,7 +870,6 @@ export default function SongDetailScreen() {
                     : String(song.source),
             icon: 'globe-outline',
         },
-
     ];
 
     // Texte dynamique du bouton de lecture.
@@ -828,37 +891,25 @@ export default function SongDetailScreen() {
             {renderHeader(true)}
 
             <ScrollView
-
                 contentContainerStyle={styles.content}
-
                 showsVerticalScrollIndicator={false}
-
             >
 
-                {/* ================================= */}
                 {/* POCHETTE DE LA CHANSON */}
-                {/* ================================= */}
 
                 {coverUri && !imageError ? (
 
                     <Image
-
                         key={`${song.id}-${coverUri}`}
-
                         source={{ uri: coverUri }}
-
                         style={styles.cover}
-
                         resizeMode="cover"
-
                         onError={() =>
                             setImageError(true)
                         }
-
                         accessibilityLabel={
                             `Pochette de ${song.title}`
                         }
-
                     />
 
                 ) : (
@@ -866,22 +917,15 @@ export default function SongDetailScreen() {
                     <View style={styles.coverPlaceholder}>
 
                         <Ionicons
-
                             name="musical-notes"
-
                             size={95}
-
                             color={colors.primary}
-
                         />
 
                     </View>
-
                 )}
 
-                {/* ================================= */}
                 {/* TITRE, ARTISTE ET FAVORI */}
-                {/* ================================= */}
 
                 <View style={styles.songHeader}>
 
@@ -902,18 +946,13 @@ export default function SongDetailScreen() {
                     </View>
 
                     <FavoriteButton
-
                         song={song}
-
                         size={32}
-
                     />
 
                 </View>
 
-                {/* ================================= */}
                 {/* INDICATEUR DE LECTURE */}
-                {/* ================================= */}
 
                 {isCurrentSong && !audioError && (
 
@@ -922,29 +961,21 @@ export default function SongDetailScreen() {
                         {isSongLoading ? (
 
                             <ActivityIndicator
-
                                 size="small"
-
                                 color={colors.primary}
-
                             />
 
                         ) : (
 
                             <Ionicons
-
                                 name={
                                     isSongPlaying
                                         ? 'volume-high-outline'
                                         : 'pause-circle-outline'
                                 }
-
                                 size={20}
-
                                 color={colors.primary}
-
                             />
-
                         )}
 
                         <Text style={styles.playingText}>
@@ -960,25 +991,18 @@ export default function SongDetailScreen() {
                         </Text>
 
                     </View>
-
                 )}
 
-                {/* ================================= */}
                 {/* ERREUR AUDIO */}
-                {/* ================================= */}
 
                 {isCurrentSong && audioError && (
 
                     <View style={styles.audioErrorContainer}>
 
                         <Ionicons
-
                             name="alert-circle-outline"
-
                             size={23}
-
                             color={colors.error}
-
                         />
 
                         <Text style={styles.audioErrorText}>
@@ -988,25 +1012,18 @@ export default function SongDetailScreen() {
                         </Text>
 
                     </View>
-
                 )}
 
-                {/* ================================= */}
                 {/* SOURCE AUDIO INDISPONIBLE */}
-                {/* ================================= */}
 
                 {!hasAudio && (
 
                     <View style={styles.audioErrorContainer}>
 
                         <Ionicons
-
                             name="alert-circle-outline"
-
                             size={23}
-
                             color={colors.error}
-
                         />
 
                         <Text style={styles.audioErrorText}>
@@ -1017,19 +1034,13 @@ export default function SongDetailScreen() {
                         </Text>
 
                     </View>
-
                 )}
 
-                {/* ================================= */}
                 {/* BOUTON LECTURE / PAUSE */}
-                {/* ================================= */}
 
                 <Pressable
-
                     style={({ pressed }) => [
-
                         styles.primaryButton,
-
                         {
                             opacity:
                                 !canPlay
@@ -1038,50 +1049,35 @@ export default function SongDetailScreen() {
                                         ? 0.7
                                         : 1,
                         },
-
                     ]}
-
                     onPress={handlePlay}
-
                     disabled={!canPlay}
-
                     accessibilityRole="button"
-
                     accessibilityState={{
                         disabled: !canPlay,
                         busy: isSongLoading,
                     }}
-
                     accessibilityLabel={playButtonLabel}
-
                 >
 
                     {isSongLoading ? (
 
                         <ActivityIndicator
-
                             size="small"
-
                             color={colors.background}
-
                         />
 
                     ) : (
 
                         <Ionicons
-
                             name={
                                 isSongPlaying
                                     ? 'pause'
                                     : 'play'
                             }
-
                             size={25}
-
                             color={colors.background}
-
                         />
-
                     )}
 
                     <Text style={styles.primaryButtonText}>
@@ -1092,30 +1088,20 @@ export default function SongDetailScreen() {
 
                 </Pressable>
 
-                {/* ================================= */}
                 {/* OUVRIR LE LECTEUR COMPLET */}
-                {/* ================================= */}
 
                 {isCurrentSong && (
 
                     <Pressable
-
                         style={styles.secondaryButton}
-
                         onPress={handleOpenPlayer}
-
                         accessibilityRole="button"
-
                     >
 
                         <Ionicons
-
                             name="expand-outline"
-
                             size={21}
-
                             color={colors.primary}
-
                         />
 
                         <Text style={styles.secondaryButtonText}>
@@ -1125,31 +1111,20 @@ export default function SongDetailScreen() {
                         </Text>
 
                     </Pressable>
-
                 )}
 
-                {/* ================================= */}
                 {/* AJOUTER À UNE PLAYLIST */}
-                {/* ================================= */}
 
                 <Pressable
-
                     style={styles.secondaryButton}
-
                     onPress={handleAddToPlaylist}
-
                     accessibilityRole="button"
-
                 >
 
                     <Ionicons
-
                         name="add-circle-outline"
-
                         size={24}
-
                         color={colors.primary}
-
                     />
 
                     <Text style={styles.secondaryButtonText}>
@@ -1160,9 +1135,7 @@ export default function SongDetailScreen() {
 
                 </Pressable>
 
-                {/* ================================= */}
                 {/* INFORMATIONS DÉTAILLÉES */}
-                {/* ================================= */}
 
                 <Text style={styles.sectionTitle}>
 
@@ -1176,28 +1149,18 @@ export default function SongDetailScreen() {
                         (information, index) => (
 
                             <View
-
                                 key={information.id}
-
                                 style={[
-
                                     styles.informationRow,
-
                                     index < informations.length - 1 &&
                                         styles.informationBorder,
-
                                 ]}
-
                             >
 
                                 <Ionicons
-
                                     name={information.icon}
-
                                     size={23}
-
                                     color={colors.primary}
-
                                 />
 
                                 <Text style={styles.informationLabel}>
@@ -1213,7 +1176,6 @@ export default function SongDetailScreen() {
                                 </Text>
 
                             </View>
-
                         )
                     )}
 
@@ -1221,28 +1183,19 @@ export default function SongDetailScreen() {
 
             </ScrollView>
 
-            {/* ===================================== */}
             {/* MODAL DE SÉLECTION DES PLAYLISTS */}
-            {/* ===================================== */}
 
             <SelectPlaylistModal
-
                 visible={selectPlaylistVisible}
-
                 song={song}
-
                 onClose={() =>
                     setSelectPlaylistVisible(false)
                 }
-
                 onCreatePlaylist={handleCreatePlaylist}
-
             />
 
         </SafeAreaView>
-
     );
-
 }
 
 // ==========================================
@@ -1253,9 +1206,7 @@ const createStyles = (colors) =>
 
     StyleSheet.create({
 
-        // ==================================
         // CONTENEUR PRINCIPAL
-        // ==================================
 
         container: {
             flex: 1,
@@ -1267,9 +1218,7 @@ const createStyles = (colors) =>
             padding: 20,
         },
 
-        // ==================================
         // EN-TÊTE
-        // ==================================
 
         header: {
             flexDirection: 'row',
@@ -1299,9 +1248,7 @@ const createStyles = (colors) =>
             paddingBottom: 35,
         },
 
-        // ==================================
         // POCHETTE
-        // ==================================
 
         cover: {
             width: '85%',
@@ -1327,9 +1274,7 @@ const createStyles = (colors) =>
             marginBottom: 30,
         },
 
-        // ==================================
         // INFORMATIONS PRINCIPALES
-        // ==================================
 
         songHeader: {
             flexDirection: 'row',
@@ -1355,9 +1300,7 @@ const createStyles = (colors) =>
             marginTop: 6,
         },
 
-        // ==================================
         // INDICATEUR DE LECTURE
-        // ==================================
 
         playingIndicator: {
             flexDirection: 'row',
@@ -1372,9 +1315,7 @@ const createStyles = (colors) =>
             fontWeight: '500',
         },
 
-        // ==================================
         // ERREUR AUDIO
-        // ==================================
 
         audioErrorContainer: {
             flexDirection: 'row',
@@ -1395,9 +1336,7 @@ const createStyles = (colors) =>
             lineHeight: 20,
         },
 
-        // ==================================
         // BOUTON PRINCIPAL
-        // ==================================
 
         primaryButton: {
             flexDirection: 'row',
@@ -1417,9 +1356,7 @@ const createStyles = (colors) =>
             fontWeight: 'bold',
         },
 
-        // ==================================
         // BOUTONS SECONDAIRES
-        // ==================================
 
         secondaryButton: {
             flexDirection: 'row',
@@ -1440,9 +1377,7 @@ const createStyles = (colors) =>
             fontWeight: '600',
         },
 
-        // ==================================
         // INFORMATIONS DÉTAILLÉES
-        // ==================================
 
         sectionTitle: {
             color: colors.text,
@@ -1484,5 +1419,4 @@ const createStyles = (colors) =>
             maxWidth: '50%',
             textAlign: 'right',
         },
-
     });

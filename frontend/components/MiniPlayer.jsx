@@ -42,8 +42,8 @@ export default function MiniPlayer({ onOpen }) {
     return (
 
         <Animated.View
-            entering={SlideInDown.duration(350)}
-            exiting={SlideOutDown.duration(250)}
+            entering={SlideInDown.duration(2000)}
+            exiting={SlideOutDown.duration(2000)}
             style={styles.container}
         >
 

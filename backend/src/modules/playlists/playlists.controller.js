@@ -1,4 +1,4 @@
-import * as playlistsService from '../services/playlists.service.js';
+import * as playlistsService from './playlists.service.js';
 
 export async function getPlaylists(req, res, next) {
   try {
