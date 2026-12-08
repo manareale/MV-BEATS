@@ -1,65 +1,75 @@
-# compiled output
-/dist
-/node_modules
-/build
+# ==========================================
+# DEPENDANCES NODE.JS
+# ==========================================
 
-# TypeScript build cache
+node_modules/
+
+# ==========================================
+# VARIABLES D'ENVIRONNEMENT
+# ==========================================
+
+.env
+.env.*
+
+# Conserver les exemples de configuration
+!.env.example
+!.env.*.example
+
+# ==========================================
+# FICHIERS GENERES
+# ==========================================
+
+dist/
+build/
+coverage/
+web-build/
 *.tsbuildinfo
 
-# Logs
-logs
-*.log
-npm-debug.log*
-pnpm-debug.log*
-yarn-debug.log*
-yarn-error.log*
-lerna-debug.log*
+# ==========================================
+# EXPO ET REACT NATIVE
+# ==========================================
 
-# OS
-.DS_Store
-
-# Tests
-/coverage
-/.nyc_output
-
-# IDEs and editors
-/.idea
-.project
-.classpath
-.c9/
-*.launch
-.settings/
-*.sublime-workspace
-
-# IDE - VSCode
-.vscode/*
-!.vscode/settings.json
-!.vscode/tasks.json
-!.vscode/launch.json
-!.vscode/extensions.json
-
-# dotenv environment variable files
-.env
-.env.development.local
-.env.test.local
-.env.production.local
-.env.local
-
-# temp directory
-.temp
-.tmp
-
-# Runtime data
-pids
-*.pid
-*.seed
-*.pid.lock
-
-# Diagnostic reports (https://nodejs.org/api/report.html)
-report.[0-9]*.[0-9]*.[0-9]*.[0-9]*.json
-node_modules/
-.env
 .expo/
-dist/
-*.apk
+expo-env.d.ts
+.metro-health-check*
+.kotlin/
+
+/frontend/android/
+/frontend/ios/
+
+# ==========================================
+# LOGS
+# ==========================================
+
+*.log
+npm-debug.*
+yarn-debug.*
+yarn-error.*
+
+# ==========================================
+# CERTIFICATS ET CLES PRIVEES
+# ==========================================
+
+*.pem
+*.key
+*.jks
+*.p8
+*.p12
+*.mobileprovision
+
+# ==========================================
+# SYSTEME D'EXPLOITATION
+# ==========================================
+
 .DS_Store
+Thumbs.db
+Desktop.ini
+
+# ==========================================
+# FICHIERS TEMPORAIRES
+# ==========================================
+
+*.orig
+*.orig.*
+*.tmp
+*.swp

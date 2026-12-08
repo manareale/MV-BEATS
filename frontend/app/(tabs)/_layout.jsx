@@ -21,6 +21,8 @@ import { useTheme } from '../../contexts/ThemeContext';
 // Mini-lecteur
 import MiniPlayer from '../../components/MiniPlayer';
 
+import { LibraryProvider } from '../../contexts/LibraryContext';
+
 // Configuration des onglets
 const tabConfig = [
   {
@@ -147,6 +149,8 @@ function CustomTabBar() {
 export default function TabsLayout() {
 
   return (
+    <LibraryProvider>
+
     <Tabs
       tabBar={() => <CustomTabBar />}
       screenOptions={{
@@ -179,6 +183,7 @@ export default function TabsLayout() {
       />
 
     </Tabs>
+  </LibraryProvider>
   );
 }
 
