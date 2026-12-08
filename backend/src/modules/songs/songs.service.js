@@ -8,6 +8,7 @@ const BASE_SELECT = `
         s.source,
         s.artist_id AS artistId,
         a.name AS artist,
+        s.category,
         s.title,
         s.duration,
         s.cover_uri AS coverUri,
@@ -33,15 +34,27 @@ async function resolveProfileId(userId, profileId = null) {
     return rows[0]?.id ?? null;
 }
 
-export async function listSongs({ search = '', artistId = null } = {}) {
+export async function listSongs({
+    search = '',
+    artistId = null,
+    category = null,
+} = {}) {
     let sql = `${BASE_SELECT} WHERE s.is_active = TRUE`;
     const params = [];
 
+    // Filtrer par artiste
     if (artistId) {
         sql += ' AND s.artist_id = ?';
         params.push(artistId);
     }
 
+    // Filtrer par catégorie
+    if (typeof category === 'string' && category.trim()) {
+        sql += ' AND s.category = ?';
+        params.push(category.trim().toLowerCase());
+    }
+
+    // Rechercher par titre ou nom d'artiste
     if (search && search.trim()) {
         sql += ' AND (s.title LIKE ? OR a.name LIKE ?)';
         const pattern = `%${search.trim()}%`;
@@ -51,12 +64,14 @@ export async function listSongs({ search = '', artistId = null } = {}) {
     sql += ' ORDER BY s.id DESC';
 
     const [rows] = await pool.query(sql, params);
+
     return rows;
 }
 
 export async function filterSongs({
     title,
     artistId = null,
+    category = null,
     source,
     releaseDate,
     durationMax = null,
@@ -64,26 +79,37 @@ export async function filterSongs({
     let sql = `${BASE_SELECT} WHERE s.is_active = TRUE`;
     const params = [];
 
+    // Filtrer par titre
     if (title && title.trim()) {
         sql += ' AND s.title LIKE ?';
         params.push(`%${title.trim()}%`);
     }
 
+    // Filtrer par artiste
     if (artistId) {
         sql += ' AND s.artist_id = ?';
         params.push(artistId);
     }
 
+    // Filtrer par catégorie
+    if (typeof category === 'string' && category.trim()) {
+        sql += ' AND s.category = ?';
+        params.push(category.trim().toLowerCase());
+    }
+
+    // Filtrer par source
     if (source && source.trim()) {
         sql += ' AND s.source = ?';
         params.push(source.trim().toUpperCase());
     }
 
+    // Filtrer par date de sortie
     if (releaseDate) {
         sql += ' AND s.release_date = ?';
         params.push(releaseDate);
     }
 
+    // Filtrer par durée maximale
     if (durationMax) {
         sql += ' AND s.duration <= ?';
         params.push(durationMax);
@@ -92,6 +118,7 @@ export async function filterSongs({
     sql += ' ORDER BY s.id DESC';
 
     const [rows] = await pool.query(sql, params);
+
     return rows;
 }
 
@@ -108,34 +135,51 @@ export async function createSong({
     externalId,
     source = 'JAMENDO',
     artistId,
+    category = null,
     title,
     duration = null,
     coverUri = null,
     audioUrl = null,
     releaseDate = null,
 }) {
-    const [artists] = await pool.query('SELECT id FROM artists WHERE id = ?', [artistId]);
+    // Vérifier que l'artiste existe
+    const [artists] = await pool.query(
+        'SELECT id FROM artists WHERE id = ?',
+        [artistId]
+    );
+
     if (artists.length === 0) {
         const err = new Error('Artiste introuvable.');
         err.statusCode = 404;
         throw err;
     }
 
-    const normalizedSource = typeof source === 'string' && source.trim()
-        ? source.trim().toUpperCase()
-        : 'JAMENDO';
+    // Normaliser la source
+    const normalizedSource =
+        typeof source === 'string' && source.trim()
+            ? source.trim().toUpperCase()
+            : 'JAMENDO';
 
+    // Normaliser la catégorie
+    const normalizedCategory =
+        typeof category === 'string' && category.trim()
+            ? category.trim().toLowerCase()
+            : null;
+
+    // Générer un identifiant externe si nécessaire
     const resolvedExternalId =
         typeof externalId === 'string' && externalId.trim()
             ? externalId.trim()
             : `local_${crypto.randomUUID()}`;
 
+    // Insérer la chanson dans MySQL
     const [result] = await pool.query(
         `
         INSERT INTO songs (
             external_id,
             source,
             artist_id,
+            category,
             title,
             duration,
             cover_uri,
@@ -143,12 +187,13 @@ export async function createSong({
             release_date,
             is_active
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, TRUE)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, TRUE)
         `,
         [
             resolvedExternalId,
             normalizedSource,
             artistId,
+            normalizedCategory,
             title,
             duration,
             coverUri,
@@ -157,6 +202,7 @@ export async function createSong({
         ]
     );
 
+    // Retourner la chanson créée
     return getSongById(result.insertId);
 }
 

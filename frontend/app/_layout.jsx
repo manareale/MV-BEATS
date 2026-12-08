@@ -25,7 +25,17 @@ import {
     LibraryProvider,
 } from '../contexts/LibraryContext';
 
-// Navigation principale
+import {
+    HistoryProvider,
+} from '../contexts/HistoryContext';
+
+// Protection contre les erreurs inattendues
+import ErrorBoundary from '../components/ErrorBoundary';
+
+// ==========================================
+// NAVIGATION PRINCIPALE
+// ==========================================
+
 function RootNavigator() {
 
     const { colors } = useTheme();
@@ -36,9 +46,9 @@ function RootNavigator() {
     } = useAuth();
 
     return (
+
         <>
 
-            {/* Barre de statut adaptée au thème */}
             <StatusBar style={colors.statusBar} />
 
             <Stack
@@ -55,32 +65,25 @@ function RootNavigator() {
                     guard={!isAuthenticated}
                 >
 
-                    <Stack.Screen
-                        name="connexion"
-                    />
+                    <Stack.Screen name="connexion" />
 
                 </Stack.Protected>
 
-                {/* Utilisateur connecté sans profil actif */}
+                {/* Utilisateur connecté sans profil */}
                 <Stack.Protected
                     guard={isAuthenticated && !profile}
                 >
 
-                    <Stack.Screen
-                        name="selection-profil"
-                    />
+                    <Stack.Screen name="selection-profil" />
 
                 </Stack.Protected>
 
-                {/* Utilisateur connecté avec profil actif */}
+                {/* Utilisateur connecté avec profil */}
                 <Stack.Protected
                     guard={isAuthenticated && !!profile}
                 >
 
-                    {/* Onglets principaux */}
-                    <Stack.Screen
-                        name="(tabs)"
-                    />
+                    <Stack.Screen name="(tabs)" />
 
                     {/* Lecteur musical */}
                     <Stack.Screen
@@ -91,29 +94,37 @@ function RootNavigator() {
                         }}
                     />
 
-                    {/* Mes favoris */}
-                    <Stack.Screen
-                        name="favoris"
-                    />
+                    {/* Favoris */}
+                    <Stack.Screen name="favoris" />
 
-                    {/* Mes playlists */}
-                    <Stack.Screen
-                        name="playlists"
-                    />
+                    {/* Playlists */}
+                    <Stack.Screen name="playlists" />
 
-                    {/* Création d'une playlist */}
-                    <Stack.Screen
-                        name="creer-playlist"
-                    />
+                    {/* Création de playlist */}
+                    <Stack.Screen name="creer-playlist" />
 
-                    {/* Détail d'une playlist */}
-                    <Stack.Screen
-                        name="playlist/[id]"
-                    />
+                    {/* Détail playlist */}
+                    <Stack.Screen name="playlist/[id]" />
 
-                    {/* NOUVEAU : Détail d'une chanson */}
+                    {/* Détail chanson */}
                     <Stack.Screen
                         name="chanson/[id]"
+                        options={{
+                            animation: 'slide_from_right',
+                        }}
+                    />
+
+                    {/* Historique de lecture */}
+                    <Stack.Screen
+                        name="historique"
+                        options={{
+                            animation: 'slide_from_right',
+                        }}
+                    />
+
+                    {/* Statistiques */}
+                    <Stack.Screen
+                        name="statistiques"
                         options={{
                             animation: 'slide_from_right',
                         }}
@@ -124,9 +135,14 @@ function RootNavigator() {
             </Stack>
 
         </>
+
     );
 
 }
+
+// ==========================================
+// LECTEUR ASSOCIÉ AU PROFIL ACTIF
+// ==========================================
 
 // Réinitialiser le lecteur lors d'un changement de profil
 function ProfilePlayerProvider({ children }) {
@@ -134,6 +150,7 @@ function ProfilePlayerProvider({ children }) {
     const { profile } = useAuth();
 
     return (
+
         <PlayerProvider
             key={profile?.id ?? 'guest'}
         >
@@ -141,37 +158,56 @@ function ProfilePlayerProvider({ children }) {
             {children}
 
         </PlayerProvider>
+
     );
 
 }
 
-// Layout principal de l'application
+// ==========================================
+// LAYOUT PRINCIPAL
+// ==========================================
+
 export default function RootLayout() {
 
     return (
-        <GestureHandlerRootView
-            style={{ flex: 1 }}
-        >
 
+        <GestureHandlerRootView style={{ flex: 1 }}>
+
+            {/* Gestion des thèmes */}
             <ThemeProvider>
 
-                <AuthProvider>
+                {/* Protection contre les erreurs de rendu */}
+                <ErrorBoundary>
 
-                    <LibraryProvider>
+                    {/* Gestion de l'authentification */}
+                    <AuthProvider>
 
-                        <ProfilePlayerProvider>
+                        {/* Gestion de la bibliothèque */}
+                        <LibraryProvider>
 
-                            <RootNavigator />
+                            {/* Gestion de l'historique */}
+                            <HistoryProvider>
 
-                        </ProfilePlayerProvider>
+                                {/* Gestion du lecteur musical */}
+                                <ProfilePlayerProvider>
 
-                    </LibraryProvider>
+                                    {/* Navigation principale */}
+                                    <RootNavigator />
 
-                </AuthProvider>
+                                </ProfilePlayerProvider>
+
+                            </HistoryProvider>
+
+                        </LibraryProvider>
+
+                    </AuthProvider>
+
+                </ErrorBoundary>
 
             </ThemeProvider>
 
         </GestureHandlerRootView>
+
     );
 
 }

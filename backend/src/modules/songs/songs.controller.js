@@ -2,18 +2,51 @@ import * as songsService from './songs.service.js';
 
 const isAdmin = (req) => String(req.user?.role ?? '').toUpperCase() === 'ADMIN';
 
+const VALID_CATEGORIES = new Set([
+    'hiphop',
+    'jazz',
+    'rock',
+    'pop',
+    'electronic',
+    'ambient',
+    'classical',
+    'reggae',
+]);
+
 export async function getSongs(req, res, next) {
     try {
-        const { search, artistId } = req.query;
-        const parsedArtistId = artistId !== undefined ? Number(artistId) : null;
+        const { search, artistId, category } = req.query;
 
-        if (artistId !== undefined && (!Number.isInteger(parsedArtistId) || parsedArtistId <= 0)) {
-            return res.status(400).json({ erreur: 'artistId invalide' });
+        const parsedArtistId =
+            artistId !== undefined ? Number(artistId) : null;
+
+        if (
+            artistId !== undefined &&
+            (!Number.isInteger(parsedArtistId) || parsedArtistId <= 0)
+        ) {
+            return res.status(400).json({
+                erreur: 'artistId invalide',
+            });
+        }
+
+        const normalizedCategory =
+            typeof category === 'string'
+                ? category.trim().toLowerCase()
+                : null;
+
+        if (
+            category !== undefined &&
+            !VALID_CATEGORIES.has(normalizedCategory)
+        ) {
+            return res.status(400).json({
+                erreur: 'Catégorie invalide.',
+            });
         }
 
         const songs = await songsService.listSongs({
             search: typeof search === 'string' ? search : '',
             artistId: parsedArtistId,
+            category: normalizedCategory,
         });
 
         res.status(200).json(songs);
@@ -24,27 +57,79 @@ export async function getSongs(req, res, next) {
 
 export async function filterSongs(req, res, next) {
     try {
-        const { title, artistId, source, releaseDate, durationMax } = req.query;
+        const {
+            title,
+            artistId,
+            category,
+            source,
+            releaseDate,
+            durationMax,
+        } = req.query;
 
-        const parsedArtistId = artistId !== undefined ? Number(artistId) : null;
-        if (artistId !== undefined && (!Number.isInteger(parsedArtistId) || parsedArtistId <= 0)) {
-            return res.status(400).json({ erreur: 'artistId invalide' });
+        const parsedArtistId =
+            artistId !== undefined ? Number(artistId) : null;
+
+        if (
+            artistId !== undefined &&
+            (!Number.isInteger(parsedArtistId) || parsedArtistId <= 0)
+        ) {
+            return res.status(400).json({
+                erreur: 'artistId invalide',
+            });
         }
 
-        const parsedDurationMax = durationMax !== undefined ? Number(durationMax) : null;
-        if (durationMax !== undefined && (!Number.isInteger(parsedDurationMax) || parsedDurationMax <= 0)) {
-            return res.status(400).json({ erreur: 'durationMax invalide' });
+        const parsedDurationMax =
+            durationMax !== undefined ? Number(durationMax) : null;
+
+        if (
+            durationMax !== undefined &&
+            (!Number.isInteger(parsedDurationMax) || parsedDurationMax <= 0)
+        ) {
+            return res.status(400).json({
+                erreur: 'durationMax invalide',
+            });
         }
 
-        if (releaseDate !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(String(releaseDate))) {
-            return res.status(400).json({ erreur: 'releaseDate invalide (AAAA-MM-JJ)' });
+        if (
+            releaseDate !== undefined &&
+            !/^\d{4}-\d{2}-\d{2}$/.test(String(releaseDate))
+        ) {
+            return res.status(400).json({
+                erreur: 'releaseDate invalide (AAAA-MM-JJ)',
+            });
+        }
+
+        const normalizedCategory =
+            typeof category === 'string'
+                ? category.trim().toLowerCase()
+                : null;
+
+        if (
+            category !== undefined &&
+            !VALID_CATEGORIES.has(normalizedCategory)
+        ) {
+            return res.status(400).json({
+                erreur: 'Catégorie invalide.',
+            });
         }
 
         const songs = await songsService.filterSongs({
-            title: typeof title === 'string' ? title.trim() : undefined,
+            title: typeof title === 'string'
+                ? title.trim()
+                : undefined,
+
             artistId: parsedArtistId,
-            source: typeof source === 'string' ? source.trim() : undefined,
-            releaseDate: typeof releaseDate === 'string' ? releaseDate : undefined,
+
+            category: normalizedCategory,
+
+            source: typeof source === 'string'
+                ? source.trim()
+                : undefined,
+
+            releaseDate: typeof releaseDate === 'string'
+                ? releaseDate
+                : undefined,
+
             durationMax: parsedDurationMax,
         });
 
@@ -74,14 +159,18 @@ export async function getSong(req, res, next) {
 
 export async function createSong(req, res, next) {
     try {
+        // Vérifier les permissions
         if (!isAdmin(req)) {
-            return res.status(403).json({ erreur: 'Accès réservé aux administrateurs.' });
+            return res.status(403).json({
+                erreur: 'Accès réservé aux administrateurs.',
+            });
         }
 
         const {
             externalId,
             source,
             artistId,
+            category,
             title,
             duration,
             coverUri,
@@ -89,39 +178,135 @@ export async function createSong(req, res, next) {
             releaseDate,
         } = req.body ?? {};
 
+        // Valider le titre
+        if (
+            typeof title !== 'string' ||
+            title.trim().length === 0 ||
+            title.trim().length > 255
+        ) {
+            return res.status(400).json({
+                erreur: 'Le titre doit contenir entre 1 et 255 caractères.',
+            });
+        }
+
+        // Valider l'identifiant de l'artiste
         const parsedArtistId = Number(artistId);
-        if (typeof title !== 'string' || title.trim().length === 0) {
-            return res.status(400).json({ erreur: 'Le titre est requis.' });
-        }
-        if (!Number.isInteger(parsedArtistId) || parsedArtistId <= 0) {
-            return res.status(400).json({ erreur: 'artistId invalide.' });
+
+        if (
+            !Number.isSafeInteger(parsedArtistId) ||
+            parsedArtistId <= 0
+        ) {
+            return res.status(400).json({
+                erreur: 'artistId invalide.',
+            });
         }
 
+        // Valider la catégorie
+        const normalizedCategory =
+            typeof category === 'string'
+                ? category.trim().toLowerCase()
+                : null;
+
+        if (
+            category !== undefined &&
+            category !== null &&
+            !VALID_CATEGORIES.has(normalizedCategory)
+        ) {
+            return res.status(400).json({
+                erreur: 'Catégorie invalide.',
+            });
+        }
+
+        // Valider la durée
         const parsedDuration =
-            duration !== undefined && duration !== null ? Number(duration) : null;
-        if (parsedDuration !== null && (!Number.isInteger(parsedDuration) || parsedDuration < 0)) {
-            return res.status(400).json({ erreur: 'duration invalide.' });
+            duration !== undefined && duration !== null
+                ? Number(duration)
+                : null;
+
+        if (
+            parsedDuration !== null &&
+            (
+                !Number.isInteger(parsedDuration) ||
+                parsedDuration < 0 ||
+                parsedDuration > 4294967295
+            )
+        ) {
+            return res.status(400).json({
+                erreur: 'duration invalide.',
+            });
         }
 
+        // Valider la date de sortie
+        let normalizedReleaseDate = null;
+
+        if (
+            releaseDate !== undefined &&
+            releaseDate !== null &&
+            releaseDate !== ''
+        ) {
+            if (
+                typeof releaseDate !== 'string' ||
+                !/^\d{4}-\d{2}-\d{2}$/.test(releaseDate.trim())
+            ) {
+                return res.status(400).json({
+                    erreur: 'releaseDate invalide (AAAA-MM-JJ).',
+                });
+            }
+
+            normalizedReleaseDate = releaseDate.trim();
+
+            const date = new Date(
+                `${normalizedReleaseDate}T00:00:00Z`
+            );
+
+            if (
+                Number.isNaN(date.getTime()) ||
+                date.toISOString().slice(0, 10) !== normalizedReleaseDate ||
+                Number(normalizedReleaseDate.slice(0, 4)) < 1000
+            ) {
+                return res.status(400).json({
+                    erreur: 'Date de sortie invalide.',
+                });
+            }
+        }
+
+        // Créer la chanson
         const created = await songsService.createSong({
             externalId,
             source,
             artistId: parsedArtistId,
+            category: normalizedCategory,
             title: title.trim(),
             duration: parsedDuration,
-            coverUri: typeof coverUri === 'string' ? coverUri.trim() : null,
-            audioUrl: typeof audioUrl === 'string' ? audioUrl.trim() : null,
-            releaseDate: typeof releaseDate === 'string' && releaseDate.trim() ? releaseDate.trim() : null,
+
+            coverUri:
+                typeof coverUri === 'string'
+                    ? coverUri.trim() || null
+                    : null,
+
+            audioUrl:
+                typeof audioUrl === 'string'
+                    ? audioUrl.trim() || null
+                    : null,
+
+            releaseDate: normalizedReleaseDate,
         });
 
-        res.status(201).json(created);
+        return res.status(201).json(created);
+
     } catch (e) {
         if (e.statusCode === 404) {
-            return res.status(404).json({ erreur: e.message });
+            return res.status(404).json({
+                erreur: e.message,
+            });
         }
+
         if (e.code === 'ER_DUP_ENTRY') {
-            return res.status(409).json({ erreur: 'Cette chanson existe déjà pour cette source.' });
+            return res.status(409).json({
+                erreur: 'Cette chanson existe déjà pour cette source.',
+            });
         }
+
         next(e);
     }
 }

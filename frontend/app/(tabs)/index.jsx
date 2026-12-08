@@ -1,3 +1,5 @@
+import { useMemo } from 'react';
+
 import {
     View,
     Text,
@@ -5,94 +7,310 @@ import {
     Pressable,
     StyleSheet,
     Alert,
+    RefreshControl,
 } from 'react-native';
 
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 
+// Contextes
 import { useTheme } from '../../contexts/ThemeContext';
 import { useAuth } from '../../contexts/AuthContext';
 import { usePlayer } from '../../contexts/PlayerContext';
 import { useLibrary } from '../../contexts/LibraryContext';
 
+// Composants
 import SongCard from '../../components/SongCard';
 import ArtistCard from '../../components/ArtistCard';
 import PlaylistCard from '../../components/PlaylistCard';
 import SectionHeader from '../../components/SectionHeader';
+import EmptyState from '../../components/EmptyState';
+import ErrorState from '../../components/ErrorState';
+import LoadingState from '../../components/LoadingState';
 
-import { songs, artists } from '../../data/mockData';
+// ==========================================
+// FONCTIONS UTILITAIRES
+// ==========================================
 
-const safeSongs = Array.isArray(songs) ? songs : [];
-const safeArtists = Array.isArray(artists) ? artists : [];
+const EMPTY_ARRAY = [];
+
+const safeArray = (value) =>
+    Array.isArray(value) ? value : EMPTY_ARRAY;
+
+// Convertir une date en timestamp
+const getTimestamp = (value) => {
+    if (!value) {
+        return 0;
+    }
+
+    const timestamp = new Date(value).getTime();
+
+    return Number.isFinite(timestamp)
+        ? timestamp
+        : 0;
+};
+
+// Formater une date
+const formatDate = (value) => {
+    if (!value) {
+        return 'Date inconnue';
+    }
+
+    const date = new Date(value);
+
+    if (Number.isNaN(date.getTime())) {
+        return 'Date inconnue';
+    }
+
+    const formattedDate = date.toLocaleDateString(
+        'fr-CA',
+        {
+            day: 'numeric',
+            month: 'short',
+            year: 'numeric',
+        }
+    );
+
+    const formattedTime = date.toLocaleTimeString(
+        'fr-CA',
+        {
+            hour: '2-digit',
+            minute: '2-digit',
+        }
+    );
+
+    return `${formattedDate} à ${formattedTime}`;
+};
+
+// ==========================================
+// ÉCRAN D'ACCUEIL
+// ==========================================
 
 export default function HomeScreen() {
 
     const router = useRouter();
+
+    // ======================================
+    // CONTEXTES
+    // ======================================
+
     const { colors } = useTheme();
+
     const { profile } = useAuth();
-    const { playOrToggle } = usePlayer();
 
     const {
+        playOrToggle,
+        setPlaybackQueue,
+    } = usePlayer();
+
+    const {
+        // Bibliothèque personnelle
         playlists,
         favoriteSongs,
         totalPlaylists,
         totalFavorites,
-    } = useLibrary();
+        totalSongsInPlaylists,
+        recentPlaylists,
+        recentAdditions,
 
-    const safePlaylists = Array.isArray(playlists) ? playlists : [];
-    const safeFavoriteSongs = Array.isArray(favoriteSongs) ? favoriteSongs : [];
+        // États des favoris
+        favoritesLoading,
+        favoritesError,
+        refreshFavorites,
+
+        // Catalogue musical partagé
+        catalogSongs,
+        catalogLoading,
+        catalogLoaded,
+        catalogRefreshing,
+        catalogError,
+        catalogArtists,
+        refreshCatalog,
+    } = useLibrary();
 
     const styles = createStyles(colors);
 
+    // ======================================
+    // ÉTATS DU CATALOGUE
+    // ======================================
+
+    const loading =
+        !catalogLoaded && !catalogError;
+
+    const refreshing = catalogRefreshing;
+
+    const error = catalogError;
+
+    const safeCatalog = safeArray(catalogSongs);
+
+    // ======================================
+    // DONNÉES DE LA BIBLIOTHÈQUE
+    // ======================================
+
+    const safePlaylists = safeArray(playlists);
+
+    const safeFavoriteSongs =
+        safeArray(favoriteSongs);
+
+    // Nombre total de playlists
+    const playlistCount =
+        totalPlaylists ??
+        safePlaylists.length;
+
+    // Nombre total de favoris
+    const favoriteCount =
+        totalFavorites ??
+        safeFavoriteSongs.length;
+
     // Nombre total de chansons dans les playlists
-    const totalSongsInPlaylists = safePlaylists.reduce(
-        (total, playlist) =>
-            total + (Array.isArray(playlist?.songIds) ? playlist.songIds.length : 0),
-        0
-    );
+    const playlistSongCount =
+        totalSongsInPlaylists ??
+        safePlaylists.reduce(
+            (total, playlist) =>
+                total +
+                safeArray(playlist?.songIds).length,
+            0
+        );
 
-    // Trier les playlists par dernière modification
-    const recentPlaylists = [...safePlaylists].sort((a, b) => {
+    // ======================================
+    // PLAYLISTS RÉCENTES
+    // ======================================
 
-        const dateA = new Date(
-            a?.updatedAt || a?.createdAt || 0
-        ).getTime();
+    const sortedRecentPlaylists = useMemo(() => {
 
-        const dateB = new Date(
-            b?.updatedAt || b?.createdAt || 0
-        ).getTime();
+        const source =
+            Array.isArray(recentPlaylists)
+                ? recentPlaylists
+                : safePlaylists;
 
-        return dateB - dateA;
+        return [...source]
+            .filter(
+                (playlist) => playlist?.id != null
+            )
+            .sort((a, b) => {
 
-    });
+                const dateA = getTimestamp(
+                    a.updatedAt ||
+                    a.updated_at ||
+                    a.createdAt ||
+                    a.created_at
+                );
+
+                const dateB = getTimestamp(
+                    b.updatedAt ||
+                    b.updated_at ||
+                    b.createdAt ||
+                    b.created_at
+                );
+
+                return dateB - dateA;
+            })
+            .slice(0, 5);
+
+    }, [
+        recentPlaylists,
+        safePlaylists,
+    ]);
+
+    // ======================================
+    // AJOUTS RÉCENTS
+    // ======================================
+
+    const sortedRecentAdditions = useMemo(() => {
+
+        return [...safeArray(recentAdditions)]
+            .filter(
+                (addition) =>
+                    addition?.song?.id != null
+            )
+            .sort(
+                (a, b) =>
+                    getTimestamp(b.addedAt) -
+                    getTimestamp(a.addedAt)
+            )
+            .slice(0, 5);
+
+    }, [recentAdditions]);
+
+    // ======================================
+    // SÉLECTION MUSICALE
+    // ======================================
+
+    const selectedSongs = useMemo(() => {
+
+        return safeCatalog.slice(0, 5);
+
+    }, [safeCatalog]);
+
+    // ======================================
+    // ARTISTES DU CATALOGUE
+    // ======================================
+
+    const artists = useMemo(() => {
+
+        return safeArray(catalogArtists)
+            .slice(0, 10);
+
+    }, [catalogArtists]);
+
+    // ======================================
+    // STATISTIQUES RAPIDES
+    // ======================================
 
     const stats = [
         {
-            id: 1,
+            id: 'playlists',
             label: 'Playlists',
-            value: totalPlaylists ?? safePlaylists.length,
+            value: playlistCount,
             icon: 'list-outline',
             route: '/playlists',
         },
         {
-            id: 2,
+            id: 'favorites',
             label: 'Favoris',
-            value: totalFavorites ?? safeFavoriteSongs.length,
+            value: favoriteCount,
             icon: 'heart-outline',
             route: '/favoris',
         },
         {
-            id: 3,
+            id: 'songs',
             label: 'Chansons',
-            value: totalSongsInPlaylists,
+            value: playlistSongCount,
             icon: 'musical-notes-outline',
-            route: '/playlists',
+            route: '/statistiques',
         },
     ];
 
-    // Navigation vers Détail chanson
-    const handleSongPress = (song) => {
+    // ======================================
+    // ACTUALISATION
+    // ======================================
+
+    const retryLoadCatalog = () => {
+        refreshCatalog();
+    };
+
+    const handleRefresh = () => {
+        refreshCatalog();
+        refreshFavorites();
+    };
+
+    // ======================================
+    // NAVIGATION ET LECTURE AUDIO
+    // ======================================
+
+    // Ouvrir le détail d'une chanson
+    const handleSongPress = (
+        song,
+        queue = safeCatalog
+    ) => {
+
+        if (song?.id == null) {
+            return;
+        }
+
+        // Préparer la file de lecture
+        setPlaybackQueue?.(queue);
 
         router.push({
             pathname: '/chanson/[id]',
@@ -100,16 +318,27 @@ export default function HomeScreen() {
                 id: String(song.id),
             },
         });
-
     };
 
-    // Lecture ou pause
-    const handlePlaySong = (song) => {
-        playOrToggle(song);
+    // Lancer ou mettre en pause une chanson
+    const handlePlaySong = (
+        song,
+        queue = safeCatalog
+    ) => {
+
+        if (!song || song.id == null) {
+            return;
+        }
+
+        playOrToggle(song, queue);
     };
 
-    // Navigation vers Détail playlist
+    // Ouvrir une playlist
     const handlePlaylistPress = (playlist) => {
+
+        if (playlist?.id == null) {
+            return;
+        }
 
         router.push({
             pathname: '/playlist/[id]',
@@ -117,119 +346,525 @@ export default function HomeScreen() {
                 id: String(playlist.id),
             },
         });
-
     };
 
+    // Afficher les informations d'un artiste
     const handleArtistPress = (artist) => {
-        Alert.alert('Artiste', artist.name);
+
+        Alert.alert(
+            artist.name,
+
+            `${artist.songCount} chanson(s) dans le catalogue.`,
+
+            [
+                {
+                    text: 'Fermer',
+                    style: 'cancel',
+                },
+                {
+                    text: 'Explorer',
+                    onPress: () =>
+                        router.navigate('/explorer'),
+                },
+            ]
+        );
     };
+
+    // Ouvrir la destination d'un ajout récent
+    const handleAdditionPress = (addition) => {
+
+        if (addition.type === 'favorite') {
+
+            router.push('/favoris');
+
+            return;
+        }
+
+        if (addition.playlistId != null) {
+
+            router.push({
+                pathname: '/playlist/[id]',
+                params: {
+                    id: String(
+                        addition.playlistId
+                    ),
+                },
+            });
+        }
+    };
+
+    // ======================================
+    // FILE DE LECTURE DES AJOUTS RÉCENTS
+    // ======================================
+
+    const recentSongsQueue = useMemo(() => {
+
+        return Array.from(
+            new Map(
+                sortedRecentAdditions.map(
+                    (addition) => [
+                        String(addition.song.id),
+                        addition.song,
+                    ]
+                )
+            ).values()
+        );
+
+    }, [sortedRecentAdditions]);
+
+    // ======================================
+    // AFFICHAGE DU CATALOGUE
+    // ======================================
+
+    const renderCatalog = () => {
+
+        // Chargement initial
+        if (loading) {
+
+            return (
+                <LoadingState
+                    count={3}
+                    message="Chargement de la sélection musicale..."
+                />
+            );
+        }
+
+        // Erreur sans données disponibles
+        if (error && safeCatalog.length === 0) {
+
+            return (
+                <ErrorState
+                    icon="cloud-offline-outline"
+                    title="Catalogue indisponible"
+                    message={
+                        error ||
+                        'Impossible de récupérer les chansons.'
+                    }
+                    buttonText="Réessayer"
+                    onRetry={retryLoadCatalog}
+                    isRetrying={catalogLoading}
+                />
+            );
+        }
+
+        // Catalogue vide
+        if (safeCatalog.length === 0) {
+
+            return (
+                <EmptyState
+                    icon="musical-notes-outline"
+                    title="Aucune chanson disponible"
+                    message="Le catalogue musical est actuellement vide."
+                    buttonText="Actualiser"
+                    onPress={refreshCatalog}
+                />
+            );
+        }
+
+        // Catalogue disponible
+        return (
+            <>
+
+                {/* Conserver les données après une erreur */}
+                {error && (
+                    <Pressable
+                        style={styles.networkWarning}
+                        onPress={refreshCatalog}
+                        accessibilityRole="button"
+                        accessibilityLabel="Actualiser le catalogue"
+                    >
+
+                        <Ionicons
+                            name="cloud-offline-outline"
+                            size={24}
+                            color={colors.textSecondary}
+                        />
+
+                        <Text style={styles.networkWarningText}>
+                            Impossible d’actualiser le catalogue.
+                            Les dernières chansons chargées restent disponibles.
+                        </Text>
+
+                        <Ionicons
+                            name="refresh-outline"
+                            size={20}
+                            color={colors.primary}
+                        />
+
+                    </Pressable>
+                )}
+
+                {selectedSongs.map((song) => (
+
+                    <SongCard
+                        key={String(song.id)}
+                        song={song}
+
+                        onPress={() =>
+                            handleSongPress(
+                                song,
+                                safeCatalog
+                            )
+                        }
+
+                        onPlay={() =>
+                            handlePlaySong(
+                                song,
+                                safeCatalog
+                            )
+                        }
+                    />
+
+                ))}
+
+            </>
+        );
+    };
+
+    // ======================================
+    // AFFICHAGE DES FAVORIS
+    // ======================================
+
+    const renderFavorites = () => {
+
+        // Chargement initial des favoris
+        if (
+            favoritesLoading &&
+            safeFavoriteSongs.length === 0
+        ) {
+            return (
+                <LoadingState
+                    count={2}
+                    message="Chargement de vos favoris..."
+                />
+            );
+        }
+
+        // Erreur de chargement
+        if (
+            favoritesError &&
+            safeFavoriteSongs.length === 0
+        ) {
+            return (
+                <ErrorState
+                    icon="heart-dislike-outline"
+                    title="Favoris indisponibles"
+                    message={favoritesError}
+                    buttonText="Réessayer"
+                    onRetry={refreshFavorites}
+                    isRetrying={favoritesLoading}
+                />
+            );
+        }
+
+        // Aucun favori
+        if (safeFavoriteSongs.length === 0) {
+
+            return (
+                <EmptyState
+                    icon="heart-outline"
+                    title="Aucun favori"
+                    message="Retrouvez ici vos chansons préférées."
+                    buttonText="Découvrir des chansons"
+                    onPress={() =>
+                        router.navigate('/explorer')
+                    }
+                />
+            );
+        }
+
+        // Favoris disponibles
+        return (
+            <>
+
+                {favoritesError && (
+                    <Pressable
+                        style={styles.networkWarning}
+                        onPress={refreshFavorites}
+                        accessibilityRole="button"
+                    >
+
+                        <Ionicons
+                            name="cloud-offline-outline"
+                            size={22}
+                            color={colors.textSecondary}
+                        />
+
+                        <Text style={styles.networkWarningText}>
+                            Impossible d’actualiser vos favoris.
+                            Appuyez pour réessayer.
+                        </Text>
+
+                    </Pressable>
+                )}
+
+                {safeFavoriteSongs
+                    .slice(0, 3)
+                    .map((song) => (
+
+                        <SongCard
+                            key={String(song.id)}
+                            song={song}
+
+                            onPress={() =>
+                                handleSongPress(
+                                    song,
+                                    safeFavoriteSongs
+                                )
+                            }
+
+                            onPlay={() =>
+                                handlePlaySong(
+                                    song,
+                                    safeFavoriteSongs
+                                )
+                            }
+                        />
+
+                    ))
+                }
+
+            </>
+        );
+    };
+
+    // ======================================
+    // AFFICHAGE PRINCIPAL
+    // ======================================
 
     return (
-        <SafeAreaView
-            style={styles.container}
-            edges={['top', 'left', 'right']}
-        >
+
+        <SafeAreaView style={styles.container}>
 
             <ScrollView
+
                 contentContainerStyle={styles.content}
+
                 showsVerticalScrollIndicator={false}
+
+                refreshControl={
+                    <RefreshControl
+                        refreshing={
+                            refreshing ||
+                            (
+                                catalogLoading &&
+                                catalogLoaded
+                            )
+                        }
+                        onRefresh={handleRefresh}
+                        tintColor={colors.primary}
+                        colors={[colors.primary]}
+                        progressBackgroundColor={
+                            colors.surface
+                        }
+                    />
+                }
+
             >
 
-                {/* En-tête */}
+                {/* ================================= */}
+                {/* EN-TÊTE */}
+                {/* ================================= */}
+
                 <View style={styles.header}>
 
-                    <Text style={styles.logo}>
-                        MV Beats
-                    </Text>
+                    <View style={styles.logoContainer}>
+
+                        <Ionicons
+                            name="headset"
+                            size={30}
+                            color={colors.primary}
+                        />
+
+                        <Text style={styles.logo}>
+                            MV Beats
+                        </Text>
+
+                    </View>
 
                     <Pressable
                         style={styles.profileButton}
-                        onPress={() => router.navigate('/profil')}
+                        onPress={() =>
+                            router.navigate('/profil')
+                        }
                         accessibilityRole="button"
                         accessibilityLabel="Ouvrir mon profil"
                     >
+
                         <Ionicons
-                            name="person-outline"
-                            size={22}
+                            name="person-circle-outline"
+                            size={34}
                             color={colors.primary}
                         />
+
                     </Pressable>
 
                 </View>
 
-                {/* Bienvenue */}
-                <Text style={styles.title}>
-                    Bonjour, {profile?.name || 'Utilisateur'}
-                </Text>
+                {/* ================================= */}
+                {/* MESSAGE DE BIENVENUE */}
+                {/* ================================= */}
 
-                <Text style={styles.subtitle}>
-                    Retrouvez votre univers musical.
-                </Text>
+                <View style={styles.welcomeContainer}>
 
-                {/* Statistiques */}
-                <View style={styles.statsContainer}>
+                    <Text style={styles.welcomeTitle}>
 
-                    {stats.map((stat) => (
+                        Bonjour, {profile?.name || 'Mélomane'} !
 
-                        <Pressable
-                            key={stat.id}
-                            style={({ pressed }) => [
-                                styles.statCard,
-                                { opacity: pressed ? 0.7 : 1 },
-                            ]}
-                            onPress={() => router.push(stat.route)}
-                            accessibilityRole="button"
-                            accessibilityLabel={
-                                `${stat.label}, ${stat.value}`
-                            }
-                        >
+                    </Text>
 
-                            <Ionicons
-                                name={stat.icon}
-                                size={24}
-                                color={colors.primary}
-                            />
+                    <Text style={styles.welcomeSubtitle}>
 
-                            <Text style={styles.statValue}>
-                                {stat.value}
-                            </Text>
+                        Retrouvez votre univers musical.
 
-                            <Text style={styles.statLabel}>
-                                {stat.label}
-                            </Text>
-
-                        </Pressable>
-
-                    ))}
+                    </Text>
 
                 </View>
 
-                <Text style={styles.statsDescription}>
-                    Chansons : total des titres dans vos playlists.
-                </Text>
+                {/* ================================= */}
+                {/* STATISTIQUES PERSONNELLES */}
+                {/* ================================= */}
 
-                {/* Playlists */}
+                <View>
+
+                    <SectionHeader
+                        title="Ma bibliothèque"
+                    />
+
+                    <View style={styles.statsContainer}>
+
+                        {stats.map((stat) => (
+
+                            <Pressable
+
+                                key={stat.id}
+
+                                style={styles.statCard}
+
+                                onPress={() =>
+                                    router.push(stat.route)
+                                }
+
+                                accessibilityRole="button"
+
+                                accessibilityLabel={
+                                    `${stat.label} : ${stat.value}`
+                                }
+
+                            >
+
+                                <Ionicons
+                                    name={stat.icon}
+                                    size={25}
+                                    color={colors.primary}
+                                />
+
+                                <Text style={styles.statValue}>
+                                    {stat.value}
+                                </Text>
+
+                                <Text style={styles.statLabel}>
+                                    {stat.label}
+                                </Text>
+
+                            </Pressable>
+
+                        ))}
+
+                    </View>
+
+                    <Text style={styles.statsDescription}>
+
+                        Le nombre de chansons correspond au total
+                        des chansons présentes dans vos playlists.
+
+                    </Text>
+
+                    <Pressable
+
+                        style={styles.statisticsButton}
+
+                        onPress={() =>
+                            router.push('/statistiques')
+                        }
+
+                        accessibilityRole="button"
+
+                    >
+
+                        <Ionicons
+                            name="stats-chart-outline"
+                            size={23}
+                            color={colors.primary}
+                        />
+
+                        <Text style={styles.statisticsButtonText}>
+
+                            Voir mes statistiques
+
+                        </Text>
+
+                        <Ionicons
+                            name="chevron-forward"
+                            size={20}
+                            color={colors.textSecondary}
+                        />
+
+                    </Pressable>
+
+                </View>
+
+                {/* ================================= */}
+                {/* PLAYLISTS RÉCENTES */}
+                {/* ================================= */}
+
                 <View style={styles.section}>
 
                     <SectionHeader
-                        title="Mes playlists"
-                        onSeeAll={() => router.push('/playlists')}
+
+                        title="Playlists récentes"
+
+                        onSeeAll={() =>
+                            router.push('/playlists')
+                        }
+
                     />
 
-                    {recentPlaylists.length > 0 ? (
+                    <Text style={styles.sectionDescription}>
+
+                        Retrouvez vos playlists récemment modifiées.
+
+                    </Text>
+
+                    {sortedRecentPlaylists.length > 0 ? (
 
                         <ScrollView
+
                             horizontal
+
                             showsHorizontalScrollIndicator={false}
+
+                            contentContainerStyle={
+                                styles.horizontalList
+                            }
+
                         >
 
-                            {recentPlaylists.slice(0, 5).map(
+                            {sortedRecentPlaylists.map(
                                 (playlist) => (
 
                                     <PlaylistCard
-                                        key={playlist.id}
+
+                                        key={String(playlist.id)}
+
                                         playlist={playlist}
-                                        onPress={handlePlaylistPress}
+
+                                        onPress={() =>
+                                            handlePlaylistPress(
+                                                playlist
+                                            )
+                                        }
+
                                     />
 
                                 )
@@ -239,167 +874,286 @@ export default function HomeScreen() {
 
                     ) : (
 
-                        <View style={styles.emptyCard}>
+                        <EmptyState
 
-                            <Ionicons
-                                name="musical-notes-outline"
-                                size={40}
-                                color={colors.textSecondary}
-                            />
+                            icon="list-outline"
 
-                            <Text style={styles.emptyTitle}>
-                                Aucune playlist
-                            </Text>
+                            title="Aucune playlist"
 
-                            <Text style={styles.emptyText}>
-                                Créez votre première playlist
-                                pour organiser votre musique.
-                            </Text>
+                            message="Créez votre première playlist pour organiser vos chansons préférées."
 
-                            <Pressable
-                                style={styles.emptyButton}
-                                onPress={() =>
-                                    router.push('/creer-playlist')
-                                }
-                            >
+                            buttonText="Créer une playlist"
 
-                                <Ionicons
-                                    name="add"
-                                    size={20}
-                                    color={colors.primary}
-                                />
+                            onPress={() =>
+                                router.push('/creer-playlist')
+                            }
 
-                                <Text style={styles.emptyButtonText}>
-                                    Créer une playlist
-                                </Text>
-
-                            </Pressable>
-
-                        </View>
+                        />
 
                     )}
 
                 </View>
 
-                {/* Favoris */}
+                {/* ================================= */}
+                {/* AJOUTS RÉCENTS */}
+                {/* ================================= */}
+
                 <View style={styles.section}>
 
                     <SectionHeader
-                        title="Mes favoris"
-                        onSeeAll={() => router.push('/favoris')}
+                        title="Ajouts récents"
                     />
 
-                    {safeFavoriteSongs.length > 0 ? (
+                    <Text style={styles.sectionDescription}>
 
-                        safeFavoriteSongs.slice(0, 3).map((song) => (
+                        Vos dernières chansons ajoutées aux favoris
+                        ou à vos playlists.
 
-                            <SongCard
-                                key={song.id}
-                                song={song}
-                                onPress={handleSongPress}
-                                onPlay={handlePlaySong}
-                            />
+                    </Text>
 
-                        ))
+                    {sortedRecentAdditions.length > 0 ? (
+
+                        sortedRecentAdditions.map(
+                            (addition, index) => (
+
+                                <View
+
+                                    key={
+                                        addition.id ||
+                                        `${addition.type}-${addition.song.id}-${index}`
+                                    }
+
+                                    style={styles.additionCard}
+
+                                >
+
+                                    <SongCard
+
+                                        song={addition.song}
+
+                                        onPress={() =>
+                                            handleSongPress(
+                                                addition.song,
+                                                recentSongsQueue
+                                            )
+                                        }
+
+                                        onPlay={() =>
+                                            handlePlaySong(
+                                                addition.song,
+                                                recentSongsQueue
+                                            )
+                                        }
+
+                                    />
+
+                                    <View style={styles.additionFooter}>
+
+                                        <Pressable
+
+                                            style={
+                                                styles.additionTypeContainer
+                                            }
+
+                                            onPress={() =>
+                                                handleAdditionPress(
+                                                    addition
+                                                )
+                                            }
+
+                                            accessibilityRole="button"
+
+                                        >
+
+                                            <Ionicons
+
+                                                name={
+                                                    addition.type === 'favorite'
+                                                        ? 'heart'
+                                                        : 'list-outline'
+                                                }
+
+                                                size={16}
+
+                                                color={colors.primary}
+
+                                            />
+
+                                            <Text
+
+                                                style={styles.additionLabel}
+
+                                                numberOfLines={1}
+
+                                            >
+
+                                                {
+                                                    addition.label ||
+                                                    (
+                                                        addition.type === 'favorite'
+                                                            ? 'Ajoutée aux favoris'
+                                                            : `Ajoutée à ${addition.playlistName || 'une playlist'}`
+                                                    )
+                                                }
+
+                                            </Text>
+
+                                            <Ionicons
+                                                name="chevron-forward"
+                                                size={15}
+                                                color={colors.textSecondary}
+                                            />
+
+                                        </Pressable>
+
+                                        <View style={styles.dateContainer}>
+
+                                            <Ionicons
+                                                name="time-outline"
+                                                size={14}
+                                                color={colors.textSecondary}
+                                            />
+
+                                            <Text style={styles.dateText}>
+
+                                                {
+                                                    formatDate(
+                                                        addition.addedAt
+                                                    )
+                                                }
+
+                                            </Text>
+
+                                        </View>
+
+                                    </View>
+
+                                </View>
+
+                            )
+                        )
 
                     ) : (
 
-                        <View style={styles.emptyCard}>
+                        <EmptyState
 
-                            <Ionicons
-                                name="heart-outline"
-                                size={40}
-                                color={colors.textSecondary}
-                            />
+                            icon="time-outline"
 
-                            <Text style={styles.emptyTitle}>
-                                Aucun favori
-                            </Text>
+                            title="Aucun ajout récent"
 
-                            <Text style={styles.emptyText}>
-                                Ajoutez vos chansons préférées
-                                à votre bibliothèque.
-                            </Text>
+                            message="Ajoutez des chansons à vos favoris ou à une playlist pour les retrouver ici."
 
-                            <Pressable
-                                style={styles.emptyButton}
-                                onPress={() =>
-                                    router.navigate('/explorer')
-                                }
-                            >
+                            buttonText="Explorer les chansons"
 
-                                <Ionicons
-                                    name="search-outline"
-                                    size={20}
-                                    color={colors.primary}
-                                />
+                            onPress={() =>
+                                router.navigate('/explorer')
+                            }
 
-                                <Text style={styles.emptyButtonText}>
-                                    Explorer la musique
-                                </Text>
-
-                            </Pressable>
-
-                        </View>
+                        />
 
                     )}
 
                 </View>
 
-                {/* Sélection musicale */}
+                {/* ================================= */}
+                {/* MES FAVORIS */}
+                {/* ================================= */}
+
                 <View style={styles.section}>
 
                     <SectionHeader
+
+                        title="Mes favoris"
+
+                        onSeeAll={() =>
+                            router.push('/favoris')
+                        }
+
+                    />
+
+                    {renderFavorites()}
+
+                </View>
+
+                {/* ================================= */}
+                {/* SÉLECTION MUSICALE */}
+                {/* ================================= */}
+
+                <View style={styles.section}>
+
+                    <SectionHeader
+
                         title="Sélection musicale"
+
                         onSeeAll={() =>
                             router.navigate('/explorer')
                         }
+
                     />
 
-                    {safeSongs.slice(0, 5).map((song) => (
+                    {renderCatalog()}
 
-                        <SongCard
-                            key={song.id}
-                            song={song}
-                            onPress={handleSongPress}
-                            onPlay={handlePlaySong}
+                </View>
+
+                {/* ================================= */}
+                {/* ARTISTES DU CATALOGUE */}
+                {/* ================================= */}
+
+                {artists.length > 0 && (
+
+                    <View style={styles.section}>
+
+                        <SectionHeader
+                            title="Artistes à découvrir"
                         />
 
-                    ))}
+                        <ScrollView
 
-                </View>
+                            horizontal
 
-                {/* Artistes */}
-                <View style={styles.section}>
+                            showsHorizontalScrollIndicator={false}
 
-                    <SectionHeader title="Artistes populaires" />
+                            contentContainerStyle={
+                                styles.horizontalList
+                            }
 
-                    <ScrollView
-                        horizontal
-                        showsHorizontalScrollIndicator={false}
-                    >
+                        >
 
-                        {safeArtists.map((artist) => (
+                            {artists.map((artist) => (
 
-                            <ArtistCard
-                                key={artist.id}
-                                artist={artist}
-                                onPress={handleArtistPress}
-                            />
+                                <ArtistCard
 
-                        ))}
+                                    key={String(artist.id)}
 
-                    </ScrollView>
+                                    artist={artist}
 
-                </View>
+                                    onPress={() =>
+                                        handleArtistPress(artist)
+                                    }
+
+                                />
+
+                            ))}
+
+                        </ScrollView>
+
+                    </View>
+
+                )}
 
             </ScrollView>
 
         </SafeAreaView>
+
     );
 }
 
+// ==========================================
+// STYLES DYNAMIQUES
+// ==========================================
+
 const createStyles = (colors) =>
+
     StyleSheet.create({
 
         container: {
@@ -412,51 +1166,72 @@ const createStyles = (colors) =>
             paddingBottom: 30,
         },
 
+        // ======================================
+        // EN-TÊTE
+        // ======================================
+
         header: {
             flexDirection: 'row',
-            justifyContent: 'space-between',
             alignItems: 'center',
+            justifyContent: 'space-between',
             marginBottom: 25,
+        },
+
+        logoContainer: {
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 8,
         },
 
         logo: {
             color: colors.primary,
-            fontSize: 28,
+            fontSize: 27,
             fontWeight: 'bold',
         },
 
         profileButton: {
             width: 44,
             height: 44,
-            borderRadius: 22,
-            backgroundColor: colors.surface,
             alignItems: 'center',
             justifyContent: 'center',
         },
 
-        title: {
+        // ======================================
+        // BIENVENUE
+        // ======================================
+
+        welcomeContainer: {
+            marginBottom: 25,
+        },
+
+        welcomeTitle: {
             color: colors.text,
-            fontSize: 24,
+            fontSize: 27,
             fontWeight: 'bold',
         },
 
-        subtitle: {
+        welcomeSubtitle: {
             color: colors.textSecondary,
-            fontSize: 15,
+            fontSize: 14,
             marginTop: 8,
         },
+
+        // ======================================
+        // STATISTIQUES
+        // ======================================
 
         statsContainer: {
             flexDirection: 'row',
             gap: 10,
-            marginTop: 25,
         },
 
         statCard: {
             flex: 1,
             backgroundColor: colors.surface,
-            borderRadius: 12,
-            paddingVertical: 15,
+            borderRadius: 14,
+            borderWidth: 1,
+            borderColor: colors.border,
+            paddingVertical: 18,
             paddingHorizontal: 5,
             alignItems: 'center',
             justifyContent: 'center',
@@ -465,7 +1240,7 @@ const createStyles = (colors) =>
 
         statValue: {
             color: colors.text,
-            fontSize: 25,
+            fontSize: 26,
             fontWeight: 'bold',
         },
 
@@ -478,53 +1253,112 @@ const createStyles = (colors) =>
         statsDescription: {
             color: colors.textSecondary,
             fontSize: 11,
+            lineHeight: 17,
             marginTop: 10,
-            textAlign: 'center',
         },
 
-        section: {
+        statisticsButton: {
+            flexDirection: 'row',
+            alignItems: 'center',
+            backgroundColor: colors.surface,
+            borderRadius: 12,
+            padding: 15,
+            gap: 12,
             marginTop: 15,
         },
 
-        emptyCard: {
+        statisticsButtonText: {
+            flex: 1,
+            color: colors.text,
+            fontSize: 15,
+            fontWeight: '600',
+        },
+
+        // ======================================
+        // SECTIONS
+        // ======================================
+
+        section: {
+            marginTop: 30,
+        },
+
+        sectionDescription: {
+            color: colors.textSecondary,
+            fontSize: 13,
+            lineHeight: 20,
+            marginBottom: 15,
+        },
+
+        horizontalList: {
+            gap: 12,
+            paddingRight: 10,
+        },
+
+        // ======================================
+        // AJOUTS RÉCENTS
+        // ======================================
+
+        additionCard: {
             backgroundColor: colors.surface,
-            borderRadius: 15,
-            padding: 25,
+            borderRadius: 12,
+            marginBottom: 12,
+            overflow: 'hidden',
+        },
+
+        additionFooter: {
+            borderTopWidth: 1,
+            borderTopColor: colors.border,
+            paddingHorizontal: 12,
+            paddingVertical: 10,
+            gap: 7,
+        },
+
+        additionTypeContainer: {
+            flexDirection: 'row',
             alignItems: 'center',
-            justifyContent: 'center',
+            gap: 6,
+            minHeight: 30,
+        },
+
+        additionLabel: {
+            flex: 1,
+            color: colors.primary,
+            fontSize: 12,
+            fontWeight: '600',
+        },
+
+        dateContainer: {
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 6,
+        },
+
+        dateText: {
+            color: colors.textSecondary,
+            fontSize: 11,
+        },
+
+        // ======================================
+        // AVERTISSEMENT RÉSEAU
+        // ======================================
+
+        networkWarning: {
+            flexDirection: 'row',
+            alignItems: 'center',
+            backgroundColor: colors.surface,
+            borderWidth: 1,
+            borderColor: colors.border,
+            borderRadius: 10,
+            padding: 12,
+            marginBottom: 12,
             gap: 10,
         },
 
-        emptyTitle: {
-            color: colors.text,
-            fontSize: 17,
-            fontWeight: '600',
-        },
-
-        emptyText: {
+        networkWarningText: {
+            flex: 1,
             color: colors.textSecondary,
-            fontSize: 14,
-            textAlign: 'center',
-            lineHeight: 20,
-        },
-
-        emptyButton: {
-            flexDirection: 'row',
-            alignItems: 'center',
-            justifyContent: 'center',
-            borderWidth: 1,
-            borderColor: colors.primary,
-            borderRadius: 25,
-            paddingHorizontal: 18,
-            paddingVertical: 12,
-            marginTop: 8,
-            gap: 8,
-        },
-
-        emptyButtonText: {
-            color: colors.primary,
-            fontSize: 14,
-            fontWeight: '600',
+            fontSize: 13,
+            lineHeight: 19,
         },
 
     });

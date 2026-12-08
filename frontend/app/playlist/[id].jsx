@@ -1,5 +1,4 @@
-
-import { useState } from 'react';
+import { useState, useRef, useMemo } from 'react';
 
 import {
     View,
@@ -13,6 +12,8 @@ import {
     Modal,
     KeyboardAvoidingView,
     Platform,
+    ActivityIndicator,
+    RefreshControl,
 } from 'react-native';
 
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -23,18 +24,73 @@ import {
     useLocalSearchParams,
 } from 'expo-router';
 
+// Contextes
 import { useTheme } from '../../contexts/ThemeContext';
 import { useLibrary } from '../../contexts/LibraryContext';
 import { usePlayer } from '../../contexts/PlayerContext';
 
+// Composants réutilisables
 import SongCard from '../../components/SongCard';
 import AddSongsModal from '../../components/AddSongsModal';
+import EmptyState from '../../components/EmptyState';
+import ErrorState from '../../components/ErrorState';
+import LoadingState from '../../components/LoadingState';
+
+// ==========================================
+// FONCTIONS UTILITAIRES
+// ==========================================
+
+const formatDuration = (seconds) => {
+    const duration = Math.max(
+        0,
+        Math.floor(Number(seconds) || 0)
+    );
+
+    const hours = Math.floor(duration / 3600);
+
+    const minutes = Math.floor(
+        (duration % 3600) / 60
+    );
+
+    const remainingSeconds = duration % 60;
+
+    if (hours > 0) {
+        return `${hours} h ${minutes} min ${remainingSeconds} s`;
+    }
+
+    return `${minutes} min ${remainingSeconds} s`;
+};
+
+const getCoverUri = (playlist) => {
+    return [
+        playlist?.coverUri,
+        playlist?.cover_uri,
+        playlist?.image,
+        playlist?.imageUri,
+        playlist?.cover,
+    ].find(
+        (value) =>
+            typeof value === 'string' &&
+            value.trim().length > 0
+    )?.trim() ?? null;
+};
+
+// ==========================================
+// ECRAN DE DETAIL D'UNE PLAYLIST
+// ==========================================
 
 export default function PlaylistDetailScreen() {
 
     const router = useRouter();
 
     const { id } = useLocalSearchParams();
+
+    // L'identifiant SQLite peut être une chaîne.
+    // Il ne faut pas le convertir en nombre.
+
+    const playlistId = Array.isArray(id)
+        ? id[0]
+        : id;
 
     const { colors } = useTheme();
 
@@ -44,171 +100,144 @@ export default function PlaylistDetailScreen() {
         updatePlaylist,
         deletePlaylist,
         removeSongFromPlaylist,
+
+        libraryLoading,
+        libraryLoaded,
+        libraryError,
+        refreshLibrary,
     } = useLibrary();
 
     const {
         playSong,
         playOrToggle,
+        setPlaybackQueue,
     } = usePlayer();
 
-    const styles = createStyles(colors);
+    const styles = useMemo(
+        () => createStyles(colors),
+        [colors]
+    );
 
-    const playlist = getPlaylistById(id);
-    const playlistSongs = getPlaylistSongs(id);
+    // ==========================================
+    // DONNEES LOCALES
+    // ==========================================
 
-    // Formulaire de modification
-    const [editVisible, setEditVisible] = useState(false);
-    const [name, setName] = useState('');
-    const [description, setDescription] = useState('');
-    const [error, setError] = useState('');
+    const playlist =
+        playlistId != null
+            ? getPlaylistById(playlistId)
+            : null;
 
-    // Fenêtre d'ajout de chansons
+    const localPlaylistId =
+        playlist?.localId ??
+        playlist?.id ??
+        playlistId;
+
+    const songs =
+        playlist
+            ? getPlaylistSongs(localPlaylistId)
+            : [];
+
+    const playlistSongs =
+        Array.isArray(songs)
+            ? songs
+            : [];
+
+    // ==========================================
+    // ETATS
+    // ==========================================
+
+    const [editVisible, setEditVisible] =
+        useState(false);
+
+    const [name, setName] =
+        useState('');
+
+    const [description, setDescription] =
+        useState('');
+
+    const [error, setError] =
+        useState('');
+
     const [addSongsVisible, setAddSongsVisible] =
         useState(false);
 
-    // Retour
+    const [isSaving, setIsSaving] =
+        useState(false);
+
+    const [isDeleting, setIsDeleting] =
+        useState(false);
+
+    const [removingSongId, setRemovingSongId] =
+        useState(null);
+
+    const [isRefreshing, setIsRefreshing] =
+        useState(false);
+
+    const [isStartingPlayback, setIsStartingPlayback] =
+        useState(false);
+
+    const [failedCoverUri, setFailedCoverUri] =
+        useState(null);
+
+    // Verrou immédiat contre les opérations multiples.
+
+    const mutationRef = useRef(false);
+
+    const playbackRef = useRef(false);
+
+    const isMutating =
+        isSaving ||
+        isDeleting ||
+        removingSongId !== null;
+
+    const coverUri = getCoverUri(playlist);
+
+    const hasCover =
+        Boolean(coverUri) &&
+        coverUri !== failedCoverUri;
+
+    // ==========================================
+    // DUREE TOTALE
+    // ==========================================
+
+    const totalDuration = playlistSongs.reduce(
+        (total, song) => {
+            const duration = Number(song.duration);
+
+            return total + (
+                Number.isFinite(duration) &&
+                duration >= 0
+                    ? duration
+                    : 0
+            );
+        },
+        0
+    );
+
+    // ==========================================
+    // NAVIGATION
+    // ==========================================
+
     const handleBack = () => {
+
+        if (mutationRef.current) {
+            return;
+        }
 
         if (router.canGoBack()) {
             router.back();
         } else {
             router.replace('/playlists');
         }
-
     };
 
-    // Ouvrir le formulaire
-    const handleOpenEdit = () => {
-
-        setName(playlist.name);
-        setDescription(playlist.description || '');
-        setError('');
-        setEditVisible(true);
-
-    };
-
-    // Enregistrer les modifications
-
-// Enregistrer les modifications de la playlist.
-    const handleSave = async () => {
-    setError('');
-
-    const cleanName = name.trim();
-    const cleanDescription = description.trim();
-
-    if (!cleanName) {
-        setError('Le nom de la playlist est obligatoire.');
-        return;
-    }
-
-    if (cleanName.length > 50) {
-        setError('Le nom ne doit pas dépasser 50 caractères.');
-        return;
-    }
-
-    if (cleanDescription.length > 200) {
-        setError(
-        'La description ne doit pas dépasser 200 caractères.'
-        );
-        return;
-    }
-
-    const result = await updatePlaylist(
-        playlist.id,
-        cleanName,
-        cleanDescription
-    );
-
-    if (!result.success) {
-        setError(
-        result.message ||
-        'Impossible de modifier la playlist.'
-        );
-        return;
-    }
-
-    // Fermer la fenetre uniquement apres sauvegarde.
-    setEditVisible(false);
-    };
-
-
-    // Supprimer la playlist
-
-// Supprimer une playlist avec confirmation.
-    const handleDelete = () => {
-    Alert.alert(
-        'Supprimer la playlist',
-        `Voulez-vous vraiment supprimer "${playlist.name}" ?`,
-        [
-        {
-            text: 'Annuler',
-            style: 'cancel',
-        },
-        {
-            text: 'Supprimer',
-            style: 'destructive',
-            onPress: async () => {
-            const result = await deletePlaylist(
-                playlist.id
-            );
-
-            if (!result.success) {
-                Alert.alert(
-                'Erreur',
-                result.message ||
-                'Impossible de supprimer la playlist.'
-                );
-                return;
-            }
-
-            // Retourner seulement apres suppression.
-            handleBack();
-            },
-        },
-        ],
-        { cancelable: true }
-    );
-    };
-
-
-    // Retirer une chanson
-    const handleRemoveSong = (song) => {
-
-        Alert.alert(
-            'Retirer la chanson',
-            `Voulez-vous retirer "${song.title}" de cette playlist ?`,
-            [
-                {
-                    text: 'Annuler',
-                    style: 'cancel',
-                },
-                {
-                    text: 'Retirer',
-                    style: 'destructive',
-
-                    onPress: async () => {
-                    const result = await removeSongFromPlaylist(
-                        playlist.id,
-                        song.id
-                    );
-
-                    if (!result.success) {
-                        Alert.alert(
-                        'Erreur',
-                        result.message || 'Impossible de retirer la chanson.'
-                        );
-                    }
-                    },
-
-                },
-            ],
-            { cancelable: true }
-        );
-
-    };
-
-    // Navigation vers Détail chanson
     const handleSongPress = (song) => {
+
+        if (song?.id == null) {
+            return;
+        }
+
+        setPlaybackQueue?.(playlistSongs);
 
         router.push({
             pathname: '/chanson/[id]',
@@ -216,104 +245,569 @@ export default function PlaylistDetailScreen() {
                 id: String(song.id),
             },
         });
-
     };
 
-    // Lecture ou pause
-    const handlePlaySong = (song) => {
-        playOrToggle(song);
-    };
+    // ==========================================
+    // ACTUALISATION SQLITE
+    // ==========================================
 
-    // Lancer la première chanson
-    const handlePlayPlaylist = () => {
+    const handleRefresh = async () => {
 
-        if (playlistSongs.length === 0) {
+        if (
+            isRefreshing ||
+            mutationRef.current
+        ) {
             return;
         }
 
-        playSong(playlistSongs[0]);
+        setIsRefreshing(true);
+        setFailedCoverUri(null);
 
-        router.push('/lecteur');
+        try {
 
+            await refreshLibrary();
+
+        } catch (exception) {
+
+            Alert.alert(
+                'Erreur',
+                exception?.message ||
+                "Impossible d'actualiser la bibliothèque."
+            );
+
+        } finally {
+
+            setIsRefreshing(false);
+        }
     };
 
-    // Calculer la durée totale
-    const totalDuration = playlistSongs.reduce(
-        (total, song) => total + song.duration,
-        0
-    );
+    // ==========================================
+    // MODIFICATION DE LA PLAYLIST
+    // ==========================================
 
-    const formatDuration = (seconds) => {
+    const handleOpenEdit = () => {
 
-        const hours = Math.floor(seconds / 3600);
-
-        const minutes = Math.floor(
-            (seconds % 3600) / 60
-        );
-
-        const remainingSeconds = Math.floor(
-            seconds % 60
-        );
-
-        if (hours > 0) {
-            return `${hours} h ${minutes} min ${remainingSeconds} s`;
+        if (!playlist || mutationRef.current) {
+            return;
         }
 
-        return `${minutes} min ${remainingSeconds} s`;
+        setName(String(playlist.name ?? ''));
 
+        setDescription(
+            String(playlist.description ?? '')
+        );
+
+        setError('');
+
+        setEditVisible(true);
     };
 
-    // Playlist introuvable
-    if (!playlist) {
+    const handleCloseEdit = () => {
+
+        if (mutationRef.current) {
+            return;
+        }
+
+        setError('');
+        setEditVisible(false);
+    };
+
+    const handleSave = async () => {
+
+        if (
+            !playlist ||
+            mutationRef.current
+        ) {
+            return;
+        }
+
+        setError('');
+
+        const cleanName = name.trim();
+
+        const cleanDescription =
+            description.trim();
+
+        // Validation du nom
+
+        if (!cleanName) {
+
+            setError(
+                'Le nom de la playlist est obligatoire.'
+            );
+
+            return;
+        }
+
+        if (cleanName.length > 50) {
+
+            setError(
+                'Le nom ne doit pas dépasser 50 caractères.'
+            );
+
+            return;
+        }
+
+        // Validation de la description
+
+        if (cleanDescription.length > 200) {
+
+            setError(
+                'La description ne doit pas dépasser 200 caractères.'
+            );
+
+            return;
+        }
+
+        mutationRef.current = true;
+
+        setIsSaving(true);
+
+        try {
+
+            // Modification persistante dans SQLite.
+
+            const result = await updatePlaylist(
+                localPlaylistId,
+                cleanName,
+                cleanDescription
+            );
+
+            if (!result?.success) {
+
+                setError(
+                    result?.message ||
+                    'Impossible de modifier la playlist.'
+                );
+
+                return;
+            }
+
+            // Fermer uniquement après une écriture réussie.
+
+            setEditVisible(false);
+
+            if (result.warning) {
+
+                Alert.alert(
+                    'Playlist modifiée',
+                    result.warning
+                );
+            }
+
+        } catch (exception) {
+
+            console.warn(
+                '[PlaylistDetail] Modification :',
+                exception
+            );
+
+            setError(
+                exception?.message ||
+                'Une erreur est survenue pendant la modification.'
+            );
+
+        } finally {
+
+            mutationRef.current = false;
+
+            setIsSaving(false);
+        }
+    };
+
+    // ==========================================
+    // SUPPRESSION DE LA PLAYLIST
+    // ==========================================
+
+    const handleDelete = () => {
+
+        if (
+            !playlist ||
+            mutationRef.current
+        ) {
+            return;
+        }
+
+        Alert.alert(
+            'Supprimer la playlist',
+
+            `Voulez-vous vraiment supprimer "${playlist.name}" ?`,
+
+            [
+                {
+                    text: 'Annuler',
+                    style: 'cancel',
+                },
+
+                {
+                    text: 'Supprimer',
+                    style: 'destructive',
+
+                    onPress: async () => {
+
+                        if (mutationRef.current) {
+                            return;
+                        }
+
+                        mutationRef.current = true;
+
+                        setIsDeleting(true);
+
+                        try {
+
+                            const result =
+                                await deletePlaylist(
+                                    localPlaylistId
+                                );
+
+                            if (!result?.success) {
+
+                                Alert.alert(
+                                    'Erreur',
+
+                                    result?.message ||
+                                    'Impossible de supprimer la playlist.'
+                                );
+
+                                return;
+                            }
+
+                            // La suppression locale a réussi.
+                            // Retourner à la liste des playlists.
+
+                            router.replace('/playlists');
+
+                            if (result.warning) {
+
+                                Alert.alert(
+                                    'Playlist supprimée',
+                                    result.warning
+                                );
+                            }
+
+                        } catch (exception) {
+
+                            console.warn(
+                                '[PlaylistDetail] Suppression :',
+                                exception
+                            );
+
+                            Alert.alert(
+                                'Erreur',
+
+                                exception?.message ||
+                                'Impossible de supprimer la playlist.'
+                            );
+
+                        } finally {
+
+                            mutationRef.current = false;
+
+                            setIsDeleting(false);
+                        }
+                    },
+                },
+            ],
+
+            { cancelable: true }
+        );
+    };
+
+    // ==========================================
+    // RETIRER UNE CHANSON
+    // ==========================================
+
+    const handleRemoveSong = (song) => {
+
+        if (
+            !playlist ||
+            song?.id == null ||
+            mutationRef.current
+        ) {
+            return;
+        }
+
+        Alert.alert(
+            'Retirer la chanson',
+
+            `Voulez-vous retirer "${song.title}" de cette playlist ?`,
+
+            [
+                {
+                    text: 'Annuler',
+                    style: 'cancel',
+                },
+
+                {
+                    text: 'Retirer',
+                    style: 'destructive',
+
+                    onPress: async () => {
+
+                        if (mutationRef.current) {
+                            return;
+                        }
+
+                        mutationRef.current = true;
+
+                        setRemovingSongId(
+                            String(song.id)
+                        );
+
+                        try {
+
+                            const result =
+                                await removeSongFromPlaylist(
+                                    localPlaylistId,
+                                    song.id
+                                );
+
+                            if (!result?.success) {
+
+                                Alert.alert(
+                                    'Erreur',
+
+                                    result?.message ||
+                                    'Impossible de retirer la chanson.'
+                                );
+
+                                return;
+                            }
+
+                            if (result.warning) {
+
+                                Alert.alert(
+                                    'Chanson retirée',
+                                    result.warning
+                                );
+                            }
+
+                        } catch (exception) {
+
+                            console.warn(
+                                '[PlaylistDetail] Retrait :',
+                                exception
+                            );
+
+                            Alert.alert(
+                                'Erreur',
+
+                                exception?.message ||
+                                'Impossible de retirer la chanson.'
+                            );
+
+                        } finally {
+
+                            mutationRef.current = false;
+
+                            setRemovingSongId(null);
+                        }
+                    },
+                },
+            ],
+
+            { cancelable: true }
+        );
+    };
+
+    // ==========================================
+    // LECTEUR MUSICAL
+    // ==========================================
+
+    const handlePlaySong = async (song) => {
+
+        if (
+            !song ||
+            playbackRef.current
+        ) {
+            return;
+        }
+
+        playbackRef.current = true;
+
+        try {
+
+            // Utiliser la playlist comme file d'attente.
+
+            setPlaybackQueue?.(playlistSongs);
+
+            await playOrToggle(
+                song,
+                playlistSongs
+            );
+
+        } catch (exception) {
+
+            Alert.alert(
+                'Lecture impossible',
+
+                exception?.message ||
+                'Impossible de lire cette chanson.'
+            );
+
+        } finally {
+
+            playbackRef.current = false;
+        }
+    };
+
+    const handlePlayPlaylist = async () => {
+
+        if (
+            playlistSongs.length === 0 ||
+            playbackRef.current
+        ) {
+            return;
+        }
+
+        playbackRef.current = true;
+
+        setIsStartingPlayback(true);
+
+        try {
+
+            // Toute la playlist devient la file d'attente.
+
+            setPlaybackQueue?.(playlistSongs);
+
+            const result = await playSong(
+                playlistSongs[0],
+                playlistSongs
+            );
+
+            if (
+                result === false ||
+                result?.success === false
+            ) {
+
+                Alert.alert(
+                    'Lecture impossible',
+
+                    result?.message ||
+                    'Impossible de lancer la playlist.'
+                );
+
+                return;
+            }
+
+            router.push('/lecteur');
+
+        } catch (exception) {
+
+            Alert.alert(
+                'Lecture impossible',
+
+                exception?.message ||
+                'Vérifiez votre connexion Internet.'
+            );
+
+        } finally {
+
+            playbackRef.current = false;
+
+            setIsStartingPlayback(false);
+        }
+    };
+
+    // ==========================================
+    // CHARGEMENT INITIAL SQLITE
+    // ==========================================
+
+    if (
+        isDeleting ||
+        (
+            !libraryLoaded &&
+            !libraryError &&
+            !playlist
+        )
+    ) {
 
         return (
+
             <SafeAreaView style={styles.container}>
 
-                <View style={styles.notFoundContainer}>
-
-                    <Ionicons
-                        name="alert-circle-outline"
-                        size={75}
-                        color={colors.textSecondary}
-                    />
-
-                    <Text style={styles.emptyTitle}>
-                        Playlist introuvable
-                    </Text>
-
-                    <Text style={styles.emptyText}>
-                        Cette playlist n'existe pas
-                        ou a été supprimée.
-                    </Text>
-
-                    <Pressable
-                        style={styles.primaryButton}
-                        onPress={handleBack}
-                        accessibilityRole="button"
-                    >
-
-                        <Text style={styles.primaryButtonText}>
-                            Retour
-                        </Text>
-
-                    </Pressable>
-
-                </View>
+                <LoadingState
+                    count={4}
+                    message={
+                        isDeleting
+                            ? 'Suppression de la playlist...'
+                            : 'Chargement de la playlist...'
+                    }
+                    fullScreen={true}
+                />
 
             </SafeAreaView>
         );
-
     }
 
+    // ==========================================
+    // ERREUR DE LECTURE SQLITE
+    // ==========================================
+
+    if (libraryError && !playlist) {
+
+        return (
+
+            <SafeAreaView style={styles.container}>
+
+                <ErrorState
+                    icon="alert-circle-outline"
+                    title="Bibliothèque indisponible"
+                    message={libraryError}
+                    buttonText="Réessayer"
+                    onRetry={handleRefresh}
+                    isRetrying={
+                        libraryLoading ||
+                        isRefreshing
+                    }
+                    fullScreen={true}
+                />
+
+            </SafeAreaView>
+        );
+    }
+
+    // ==========================================
+    // PLAYLIST INTROUVABLE
+    // ==========================================
+
+    if (!playlist) {
+
+        return (
+
+            <SafeAreaView style={styles.container}>
+
+                <ErrorState
+                    icon="alert-circle-outline"
+                    title="Playlist introuvable"
+                    message="Cette playlist n'existe pas ou a été supprimée."
+                    buttonText="Retour aux playlists"
+                    onRetry={() =>
+                        router.replace('/playlists')
+                    }
+                    fullScreen={true}
+                />
+
+            </SafeAreaView>
+        );
+    }
+
+    // ==========================================
+    // AFFICHAGE PRINCIPAL
+    // ==========================================
+
     return (
+
         <SafeAreaView style={styles.container}>
 
             {/* En-tête */}
+
             <View style={styles.header}>
 
                 <Pressable
                     style={styles.headerButton}
                     onPress={handleBack}
+                    disabled={isMutating}
                     accessibilityRole="button"
                     accessibilityLabel="Retour"
                 >
@@ -331,9 +825,15 @@ export default function PlaylistDetailScreen() {
                 </Text>
 
                 {/* Modifier */}
+
                 <Pressable
-                    style={styles.headerButton}
+                    style={[
+                        styles.headerButton,
+                        isMutating &&
+                            styles.disabledButton,
+                    ]}
                     onPress={handleOpenEdit}
+                    disabled={isMutating}
                     accessibilityRole="button"
                     accessibilityLabel="Modifier la playlist"
                 >
@@ -347,9 +847,15 @@ export default function PlaylistDetailScreen() {
                 </Pressable>
 
                 {/* Supprimer */}
+
                 <Pressable
-                    style={styles.headerButton}
+                    style={[
+                        styles.headerButton,
+                        isMutating &&
+                            styles.disabledButton,
+                    ]}
                     onPress={handleDelete}
+                    disabled={isMutating}
                     accessibilityRole="button"
                     accessibilityLabel="Supprimer la playlist"
                 >
@@ -367,14 +873,71 @@ export default function PlaylistDetailScreen() {
             <ScrollView
                 contentContainerStyle={styles.content}
                 showsVerticalScrollIndicator={false}
+                refreshControl={
+
+                    <RefreshControl
+                        refreshing={isRefreshing}
+                        onRefresh={handleRefresh}
+                        tintColor={colors.primary}
+                        colors={[colors.primary]}
+                    />
+
+                }
             >
 
-                {/* Pochette */}
-                {playlist.image ? (
+                {/* ============================= */}
+                {/* AVERTISSEMENT SQLITE */}
+                {/* ============================= */}
+
+                {libraryError && (
+
+                    <View style={styles.warningContainer}>
+
+                        <Ionicons
+                            name="alert-circle-outline"
+                            size={22}
+                            color={colors.textSecondary}
+                        />
+
+                        <Text style={styles.warningText}>
+                            {libraryError}
+                        </Text>
+
+                        <Pressable
+                            onPress={handleRefresh}
+                            disabled={
+                                isRefreshing ||
+                                isMutating
+                            }
+                            accessibilityRole="button"
+                            accessibilityLabel="Actualiser la playlist"
+                        >
+
+                            <Ionicons
+                                name="refresh-outline"
+                                size={24}
+                                color={colors.primary}
+                            />
+
+                        </Pressable>
+
+                    </View>
+
+                )}
+
+                {/* ============================= */}
+                {/* POCHETTE */}
+                {/* ============================= */}
+
+                {hasCover ? (
 
                     <Image
-                        source={{ uri: playlist.image }}
+                        source={{ uri: coverUri }}
                         style={styles.cover}
+                        resizeMode="cover"
+                        onError={() =>
+                            setFailedCoverUri(coverUri)
+                        }
                     />
 
                 ) : (
@@ -382,9 +945,12 @@ export default function PlaylistDetailScreen() {
                     <View
                         style={[
                             styles.coverPlaceholder,
+
                             {
                                 backgroundColor:
-                                    playlist.color || colors.card,
+                                    playlist.color ||
+                                    colors.card ||
+                                    colors.surface,
                             },
                         ]}
                     >
@@ -399,16 +965,50 @@ export default function PlaylistDetailScreen() {
 
                 )}
 
-                {/* Informations */}
+                {/* ============================= */}
+                {/* INFORMATIONS */}
+                {/* ============================= */}
+
                 <Text style={styles.title}>
                     {playlist.name}
                 </Text>
 
                 <Text style={styles.description}>
-                    {playlist.description || 'Aucune description'}
+                    {
+                        playlist.description ||
+                        'Aucune description'
+                    }
                 </Text>
 
+                {/* Etat de synchronisation */}
+
+                {
+                    String(
+                        playlist.syncStatus ??
+                        playlist.sync_status ??
+                        ''
+                    ).toUpperCase() === 'PENDING' && (
+
+                        <View style={styles.syncContainer}>
+
+                            <Ionicons
+                                name="cloud-upload-outline"
+                                size={17}
+                                color={colors.textSecondary}
+                            />
+
+                            <Text style={styles.syncText}>
+                                Enregistrée localement —
+                                synchronisation en attente
+                            </Text>
+
+                        </View>
+
+                    )
+                }
+
                 {/* Résumé */}
+
                 <View style={styles.summaryRow}>
 
                     <View style={styles.summaryInfo}>
@@ -417,9 +1017,11 @@ export default function PlaylistDetailScreen() {
 
                             {playlistSongs.length}{' '}
 
-                            {playlistSongs.length === 1
-                                ? 'chanson'
-                                : 'chansons'}
+                            {
+                                playlistSongs.length === 1
+                                    ? 'chanson'
+                                    : 'chansons'
+                            }
 
                         </Text>
 
@@ -429,115 +1031,190 @@ export default function PlaylistDetailScreen() {
 
                     </View>
 
+                    {/* Lecture de la playlist */}
+
                     <Pressable
                         style={[
                             styles.playButton,
-                            playlistSongs.length === 0 &&
-                                styles.disabledButton,
+
+                            (
+                                playlistSongs.length === 0 ||
+                                isStartingPlayback
+                            ) && styles.disabledButton,
                         ]}
                         onPress={handlePlayPlaylist}
-                        disabled={playlistSongs.length === 0}
+                        disabled={
+                            playlistSongs.length === 0 ||
+                            isStartingPlayback
+                        }
                         accessibilityRole="button"
                         accessibilityLabel="Lancer la playlist"
                         accessibilityState={{
-                            disabled: playlistSongs.length === 0,
+                            disabled:
+                                playlistSongs.length === 0 ||
+                                isStartingPlayback,
+
+                            busy: isStartingPlayback,
                         }}
                     >
 
-                        <Ionicons
-                            name="play"
-                            size={30}
-                            color={colors.background}
-                        />
+                        {isStartingPlayback ? (
+
+                            <ActivityIndicator
+                                size="small"
+                                color={colors.background}
+                            />
+
+                        ) : (
+
+                            <Ionicons
+                                name="play"
+                                size={30}
+                                color={colors.background}
+                            />
+
+                        )}
 
                     </Pressable>
 
                 </View>
 
-                {/* Ajouter des chansons */}
-                <Pressable
-                    style={styles.addSongsButton}
-                    onPress={() => setAddSongsVisible(true)}
-                    accessibilityRole="button"
-                >
+                {/* ============================= */}
+                {/* LISTE DES CHANSONS */}
+                {/* ============================= */}
 
-                    <Ionicons
-                        name="add-circle-outline"
-                        size={24}
-                        color={colors.primary}
-                    />
-
-                    <Text style={styles.addSongsButtonText}>
-                        Ajouter des chansons
-                    </Text>
-
-                </Pressable>
-
-                {/* Liste des chansons */}
                 {playlistSongs.length > 0 ? (
 
-                    <View style={styles.songList}>
+                    <>
 
-                        {playlistSongs.map((song) => (
+                        <Pressable
+                            style={[
+                                styles.addSongsButton,
 
-                            <View
-                                key={song.id}
-                                style={styles.songRow}
-                            >
+                                isMutating &&
+                                    styles.disabledButton,
+                            ]}
+                            onPress={() =>
+                                setAddSongsVisible(true)
+                            }
+                            disabled={isMutating}
+                            accessibilityRole="button"
+                        >
 
-                                <View style={styles.songCardContainer}>
+                            <Ionicons
+                                name="add-circle-outline"
+                                size={24}
+                                color={colors.primary}
+                            />
 
-                                    <SongCard
-                                        song={song}
-                                        onPress={handleSongPress}
-                                        onPlay={handlePlaySong}
-                                    />
+                            <Text style={styles.addSongsButtonText}>
+                                Ajouter des chansons
+                            </Text>
 
-                                </View>
+                        </Pressable>
 
-                                <Pressable
-                                    style={styles.removeSongButton}
-                                    onPress={() =>
-                                        handleRemoveSong(song)
-                                    }
-                                    accessibilityRole="button"
-                                    accessibilityLabel={
-                                        `Retirer ${song.title}`
-                                    }
-                                >
+                        <View style={styles.songList}>
 
-                                    <Ionicons
-                                        name="remove-circle-outline"
-                                        size={26}
-                                        color={colors.error}
-                                    />
+                            {playlistSongs.map((song) => {
 
-                                </Pressable>
+                                const isRemoving =
+                                    removingSongId ===
+                                    String(song.id);
 
-                            </View>
+                                return (
 
-                        ))}
+                                    <View
+                                        key={String(song.id)}
+                                        style={styles.songRow}
+                                    >
 
-                    </View>
+                                        <View
+                                            style={
+                                                styles.songCardContainer
+                                            }
+                                        >
+
+                                            <SongCard
+                                                song={song}
+                                                onPress={() =>
+                                                    handleSongPress(song)
+                                                }
+                                                onPlay={() =>
+                                                    handlePlaySong(song)
+                                                }
+                                            />
+
+                                        </View>
+
+                                        {/* Retirer la chanson */}
+
+                                        <Pressable
+                                            style={[
+                                                styles.removeSongButton,
+
+                                                isMutating &&
+                                                !isRemoving &&
+                                                    styles.disabledButton,
+                                            ]}
+                                            onPress={() =>
+                                                handleRemoveSong(song)
+                                            }
+                                            disabled={isMutating}
+                                            accessibilityRole="button"
+                                            accessibilityLabel={
+                                                `Retirer ${song.title}`
+                                            }
+                                            accessibilityState={{
+                                                disabled: isMutating,
+                                                busy: isRemoving,
+                                            }}
+                                        >
+
+                                            {isRemoving ? (
+
+                                                <ActivityIndicator
+                                                    size="small"
+                                                    color={colors.error}
+                                                />
+
+                                            ) : (
+
+                                                <Ionicons
+                                                    name="remove-circle-outline"
+                                                    size={26}
+                                                    color={colors.error}
+                                                />
+
+                                            )}
+
+                                        </Pressable>
+
+                                    </View>
+
+                                );
+                            })}
+
+                        </View>
+
+                    </>
 
                 ) : (
 
-                    <View style={styles.emptyContainer}>
+                    <View style={styles.songList}>
 
-                        <Ionicons
-                            name="musical-notes-outline"
-                            size={70}
-                            color={colors.textSecondary}
+                        <EmptyState
+                            icon="musical-notes-outline"
+                            title="Playlist vide"
+                            message="Cette playlist ne contient encore aucune chanson. Ajoutez vos chansons préférées."
+                            buttonText="Ajouter des chansons"
+                            onPress={() => {
+
+                                if (!mutationRef.current) {
+
+                                    setAddSongsVisible(true);
+                                }
+                            }}
                         />
-
-                        <Text style={styles.emptyTitle}>
-                            Playlist vide
-                        </Text>
-
-                        <Text style={styles.emptyText}>
-                            Cette playlist ne contient
-                            encore aucune chanson.
-                        </Text>
 
                     </View>
 
@@ -545,12 +1222,15 @@ export default function PlaylistDetailScreen() {
 
             </ScrollView>
 
-            {/* Modal de modification */}
+            {/* ============================= */}
+            {/* MODAL DE MODIFICATION */}
+            {/* ============================= */}
+
             <Modal
                 visible={editVisible}
                 transparent
                 animationType="fade"
-                onRequestClose={() => setEditVisible(false)}
+                onRequestClose={handleCloseEdit}
             >
 
                 <KeyboardAvoidingView
@@ -573,15 +1253,24 @@ export default function PlaylistDetailScreen() {
                                 Modifier la playlist
                             </Text>
 
+                            {/* Nom */}
+
                             <Text style={styles.label}>
                                 Nom de la playlist *
                             </Text>
 
                             <TextInput
-                                style={styles.input}
+                                style={[
+                                    styles.input,
+
+                                    isSaving &&
+                                        styles.disabledButton,
+                                ]}
                                 value={name}
                                 onChangeText={(value) => {
+
                                     setName(value);
+
                                     setError('');
                                 }}
                                 placeholder="Nom de la playlist"
@@ -589,12 +1278,15 @@ export default function PlaylistDetailScreen() {
                                     colors.textSecondary
                                 }
                                 maxLength={50}
+                                editable={!isSaving}
                                 accessibilityLabel="Nom de la playlist"
                             />
 
                             <Text style={styles.characterCount}>
                                 {name.length}/50
                             </Text>
+
+                            {/* Description */}
 
                             <Text style={styles.label}>
                                 Description
@@ -604,10 +1296,15 @@ export default function PlaylistDetailScreen() {
                                 style={[
                                     styles.input,
                                     styles.descriptionInput,
+
+                                    isSaving &&
+                                        styles.disabledButton,
                                 ]}
                                 value={description}
                                 onChangeText={(value) => {
+
                                     setDescription(value);
+
                                     setError('');
                                 }}
                                 placeholder="Description facultative"
@@ -617,6 +1314,7 @@ export default function PlaylistDetailScreen() {
                                 multiline
                                 maxLength={200}
                                 textAlignVertical="top"
+                                editable={!isSaving}
                                 accessibilityLabel="Description"
                             />
 
@@ -624,32 +1322,71 @@ export default function PlaylistDetailScreen() {
                                 {description.length}/200
                             </Text>
 
+                            {/* Message d'erreur */}
+
                             {error !== '' && (
 
                                 <Text
                                     style={styles.errorText}
                                     accessibilityLiveRegion="polite"
                                 >
+
                                     {error}
+
                                 </Text>
 
                             )}
 
+                            {/* Enregistrer */}
+
                             <Pressable
-                                style={styles.primaryButton}
+                                style={[
+                                    styles.primaryButton,
+
+                                    isSaving &&
+                                        styles.disabledButton,
+                                ]}
                                 onPress={handleSave}
+                                disabled={isSaving}
                                 accessibilityRole="button"
+                                accessibilityState={{
+                                    disabled: isSaving,
+                                    busy: isSaving,
+                                }}
                             >
 
+                                {isSaving && (
+
+                                    <ActivityIndicator
+                                        size="small"
+                                        color={colors.background}
+                                    />
+
+                                )}
+
                                 <Text style={styles.primaryButtonText}>
-                                    Enregistrer
+
+                                    {
+                                        isSaving
+                                            ? 'Enregistrement...'
+                                            : 'Enregistrer'
+                                    }
+
                                 </Text>
 
                             </Pressable>
 
+                            {/* Annuler */}
+
                             <Pressable
-                                style={styles.cancelButton}
-                                onPress={() => setEditVisible(false)}
+                                style={[
+                                    styles.cancelButton,
+
+                                    isSaving &&
+                                        styles.disabledButton,
+                                ]}
+                                onPress={handleCloseEdit}
+                                disabled={isSaving}
                                 accessibilityRole="button"
                             >
 
@@ -667,16 +1404,25 @@ export default function PlaylistDetailScreen() {
 
             </Modal>
 
-            {/* Modal d'ajout de chansons */}
+            {/* ============================= */}
+            {/* MODAL D'AJOUT DE CHANSONS */}
+            {/* ============================= */}
+
             <AddSongsModal
                 visible={addSongsVisible}
-                playlistId={playlist.id}
-                onClose={() => setAddSongsVisible(false)}
+                playlistId={localPlaylistId}
+                onClose={() =>
+                    setAddSongsVisible(false)
+                }
             />
 
         </SafeAreaView>
     );
 }
+
+// ==========================================
+// STYLES DYNAMIQUES
+// ==========================================
 
 const createStyles = (colors) =>
     StyleSheet.create({
@@ -685,6 +1431,8 @@ const createStyles = (colors) =>
             flex: 1,
             backgroundColor: colors.background,
         },
+
+        // En-tête
 
         header: {
             flexDirection: 'row',
@@ -713,6 +1461,8 @@ const createStyles = (colors) =>
             paddingBottom: 35,
         },
 
+        // Pochette
+
         cover: {
             width: '65%',
             maxWidth: 250,
@@ -732,6 +1482,8 @@ const createStyles = (colors) =>
             alignSelf: 'center',
             marginBottom: 25,
         },
+
+        // Informations
 
         title: {
             color: colors.text,
@@ -766,6 +1518,24 @@ const createStyles = (colors) =>
             fontSize: 14,
         },
 
+        // Synchronisation
+
+        syncContainer: {
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 7,
+            marginTop: 12,
+        },
+
+        syncText: {
+            flex: 1,
+            color: colors.textSecondary,
+            fontSize: 12,
+            lineHeight: 18,
+        },
+
+        // Lecture
+
         playButton: {
             width: 58,
             height: 58,
@@ -778,6 +1548,8 @@ const createStyles = (colors) =>
         disabledButton: {
             opacity: 0.4,
         },
+
+        // Ajouter des chansons
 
         addSongsButton: {
             flexDirection: 'row',
@@ -798,6 +1570,8 @@ const createStyles = (colors) =>
             fontWeight: '600',
         },
 
+        // Liste des chansons
+
         songList: {
             marginTop: 20,
         },
@@ -810,6 +1584,7 @@ const createStyles = (colors) =>
 
         songCardContainer: {
             flex: 1,
+            minWidth: 0,
         },
 
         removeSongButton: {
@@ -820,34 +1595,28 @@ const createStyles = (colors) =>
             marginBottom: 10,
         },
 
-        emptyContainer: {
+        // Avertissements
+
+        warningContainer: {
+            flexDirection: 'row',
             alignItems: 'center',
-            paddingVertical: 45,
-            paddingHorizontal: 15,
-            gap: 15,
+            backgroundColor: colors.surface,
+            borderWidth: 1,
+            borderColor: colors.border,
+            borderRadius: 12,
+            padding: 12,
+            marginBottom: 20,
+            gap: 10,
         },
 
-        notFoundContainer: {
+        warningText: {
             flex: 1,
-            alignItems: 'center',
-            justifyContent: 'center',
-            padding: 30,
-            gap: 15,
-        },
-
-        emptyTitle: {
-            color: colors.text,
-            fontSize: 22,
-            fontWeight: 'bold',
-            textAlign: 'center',
-        },
-
-        emptyText: {
             color: colors.textSecondary,
-            fontSize: 15,
-            textAlign: 'center',
-            lineHeight: 22,
+            fontSize: 13,
+            lineHeight: 19,
         },
+
+        // Modal de modification
 
         modalOverlay: {
             flex: 1,
@@ -907,6 +1676,7 @@ const createStyles = (colors) =>
         },
 
         primaryButton: {
+            flexDirection: 'row',
             backgroundColor: colors.primary,
             borderRadius: 25,
             paddingVertical: 15,
@@ -914,6 +1684,7 @@ const createStyles = (colors) =>
             alignItems: 'center',
             justifyContent: 'center',
             marginTop: 10,
+            gap: 10,
         },
 
         primaryButtonText: {

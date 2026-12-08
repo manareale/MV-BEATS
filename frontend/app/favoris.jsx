@@ -1,3 +1,4 @@
+import { useMemo, useState, useRef } from 'react';
 
 import {
     View,
@@ -5,17 +6,24 @@ import {
     Pressable,
     ScrollView,
     StyleSheet,
+    RefreshControl,
+    ActivityIndicator,
 } from 'react-native';
 
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 
+// Contextes
 import { useTheme } from '../contexts/ThemeContext';
 import { useLibrary } from '../contexts/LibraryContext';
 import { usePlayer } from '../contexts/PlayerContext';
 
+// Composants réutilisables
 import SongCard from '../components/SongCard';
+import EmptyState from '../components/EmptyState';
+import ErrorState from '../components/ErrorState';
+import LoadingState from '../components/LoadingState';
 
 export default function FavoritesScreen() {
 
@@ -25,15 +33,37 @@ export default function FavoritesScreen() {
 
     const {
         favoriteSongs,
-        totalFavorites,
+        favoritesLoading,
+        favoritesError,
+        refreshFavorites,
     } = useLibrary();
 
     const {
         playSong,
         playOrToggle,
+        setPlaybackQueue,
     } = usePlayer();
 
-    const styles = createStyles(colors);
+    const styles = useMemo(
+        () => createStyles(colors),
+        [colors]
+    );
+
+    // États locaux
+    const [isRefreshing, setIsRefreshing] = useState(false);
+    const [isStartingPlayback, setIsStartingPlayback] = useState(false);
+    const [playbackError, setPlaybackError] = useState(null);
+
+    const refreshLock = useRef(false);
+    const playbackLock = useRef(false);
+
+    // Sécuriser les données provenant de SQLite
+    const songs = Array.isArray(favoriteSongs)
+        ? favoriteSongs.filter(song => song?.id != null)
+        : [];
+
+    // Le compteur correspond toujours à la liste affichée
+    const totalFavorites = songs.length;
 
     // Retour
     const handleBack = () => {
@@ -46,8 +76,44 @@ export default function FavoritesScreen() {
 
     };
 
-    // Navigation vers Détail chanson
+    // Rafraîchir les favoris depuis SQLite
+    const handleRefresh = async () => {
+
+        if (refreshLock.current) {
+            return;
+        }
+
+        refreshLock.current = true;
+        setIsRefreshing(true);
+
+        try {
+
+            await refreshFavorites();
+
+        } catch (error) {
+
+            console.warn(
+                'Erreur de rafraîchissement des favoris :',
+                error
+            );
+
+        } finally {
+
+            refreshLock.current = false;
+            setIsRefreshing(false);
+
+        }
+
+    };
+
+    // Navigation vers le détail d'une chanson
     const handleSongPress = (song) => {
+
+        if (song?.id == null) {
+            return;
+        }
+
+        setPlaybackQueue?.(songs);
 
         router.push({
             pathname: '/chanson/[id]',
@@ -58,27 +124,108 @@ export default function FavoritesScreen() {
 
     };
 
-    // Lecture ou pause
-    const handlePlaySong = (song) => {
-        playOrToggle(song);
-    };
+    // Lecture ou pause d'une chanson
+    const handlePlaySong = async (song) => {
 
-    // Lancer la première chanson favorite
-    const handlePlayFavorites = () => {
-
-        if (favoriteSongs.length === 0) {
+        if (song?.id == null || playbackLock.current) {
             return;
         }
 
-        playSong(favoriteSongs[0]);
+        playbackLock.current = true;
+        setPlaybackError(null);
 
-        router.push('/lecteur');
+        try {
+
+            const result = await playOrToggle(song, songs);
+
+            if (result === false) {
+                setPlaybackError(
+                    'Impossible de lire cette chanson.'
+                );
+            }
+
+        } catch (error) {
+
+            console.warn('Erreur de lecture :', error);
+
+            setPlaybackError(
+                'Impossible de lire cette chanson.'
+            );
+
+        } finally {
+
+            playbackLock.current = false;
+
+        }
 
     };
 
+    // Lancer la lecture des favoris
+    const handlePlayFavorites = async () => {
+
+        if (
+            songs.length === 0 ||
+            playbackLock.current
+        ) {
+            return;
+        }
+
+        playbackLock.current = true;
+
+        setIsStartingPlayback(true);
+        setPlaybackError(null);
+
+        try {
+
+            setPlaybackQueue?.(songs);
+
+            const result = await playSong(
+                songs[0],
+                songs
+            );
+
+            if (result === false) {
+
+                setPlaybackError(
+                    'Impossible de lancer la lecture.'
+                );
+
+                return;
+            }
+
+            router.push('/lecteur');
+
+        } catch (error) {
+
+            console.warn(
+                'Erreur de lecture des favoris :',
+                error
+            );
+
+            setPlaybackError(
+                'Impossible de lancer la lecture des favoris.'
+            );
+
+        } finally {
+
+            playbackLock.current = false;
+            setIsStartingPlayback(false);
+
+        }
+
+    };
+
+    // Navigation vers Explorer
     const handleExplore = () => {
+
         router.navigate('/explorer');
+
     };
+
+    const isPlayDisabled =
+        totalFavorites === 0 ||
+        isStartingPlayback ||
+        favoritesLoading;
 
     return (
         <SafeAreaView style={styles.container}>
@@ -112,6 +259,14 @@ export default function FavoritesScreen() {
             <ScrollView
                 contentContainerStyle={styles.content}
                 showsVerticalScrollIndicator={false}
+                refreshControl={
+                    <RefreshControl
+                        refreshing={isRefreshing}
+                        onRefresh={handleRefresh}
+                        tintColor={colors.primary}
+                        colors={[colors.primary]}
+                    />
+                }
             >
 
                 {/* Pochette des favoris */}
@@ -140,7 +295,7 @@ export default function FavoritesScreen() {
 
                         {totalFavorites}{' '}
 
-                        {totalFavorites === 1
+                        {totalFavorites <= 1
                             ? 'chanson'
                             : 'chansons'}
 
@@ -149,80 +304,66 @@ export default function FavoritesScreen() {
                     <Pressable
                         style={[
                             styles.playButton,
-                            totalFavorites === 0 &&
+                            isPlayDisabled &&
                                 styles.disabledButton,
                         ]}
                         onPress={handlePlayFavorites}
-                        disabled={totalFavorites === 0}
+                        disabled={isPlayDisabled}
                         accessibilityRole="button"
                         accessibilityLabel="Écouter mes favoris"
                         accessibilityState={{
-                            disabled: totalFavorites === 0,
+                            disabled: isPlayDisabled,
+                            busy: isStartingPlayback,
                         }}
                     >
 
-                        <Ionicons
-                            name="play"
-                            size={30}
-                            color={colors.background}
-                        />
+                        {isStartingPlayback ? (
+
+                            <ActivityIndicator
+                                size="small"
+                                color={colors.background}
+                            />
+
+                        ) : (
+
+                            <Ionicons
+                                name="play"
+                                size={30}
+                                color={colors.background}
+                            />
+
+                        )}
 
                     </Pressable>
 
                 </View>
 
-                {/* Liste des chansons favorites */}
-                {favoriteSongs.length > 0 ? (
+                {/* Erreur de lecture */}
+                {playbackError && (
 
-                    <View style={styles.songList}>
-
-                        {favoriteSongs.map((song) => (
-
-                            <SongCard
-                                key={song.id}
-                                song={song}
-                                onPress={handleSongPress}
-                                onPlay={handlePlaySong}
-                            />
-
-                        ))}
-
-                    </View>
-
-                ) : (
-
-                    <View style={styles.emptyContainer}>
+                    <View style={styles.errorBanner}>
 
                         <Ionicons
-                            name="heart-outline"
-                            size={70}
-                            color={colors.textSecondary}
+                            name="alert-circle-outline"
+                            size={22}
+                            color={colors.text}
                         />
 
-                        <Text style={styles.emptyTitle}>
-                            Aucun favori
-                        </Text>
-
-                        <Text style={styles.emptyText}>
-                            Appuyez sur le cœur d'une chanson
-                            pour l'ajouter à vos favoris.
+                        <Text style={styles.errorText}>
+                            {playbackError}
                         </Text>
 
                         <Pressable
-                            style={styles.exploreButton}
-                            onPress={handleExplore}
+                            onPress={() => setPlaybackError(null)}
                             accessibilityRole="button"
+                            accessibilityLabel="Fermer le message"
                         >
 
                             <Ionicons
-                                name="search-outline"
+                                name="close"
                                 size={22}
-                                color={colors.background}
+                                color={colors.text}
                             />
-
-                            <Text style={styles.exploreButtonText}>
-                                Explorer la musique
-                            </Text>
 
                         </Pressable>
 
@@ -230,12 +371,110 @@ export default function FavoritesScreen() {
 
                 )}
 
+                {/* Liste des chansons favorites */}
+                <View style={styles.songList}>
+
+                    {favoritesLoading &&
+                    songs.length === 0 ? (
+
+                        <LoadingState
+                            count={4}
+                            message="Chargement des favoris..."
+                        />
+
+                    ) : favoritesError &&
+                        songs.length === 0 ? (
+
+                        <ErrorState
+                            icon="alert-circle-outline"
+                            title="Impossible de charger les favoris"
+                            message={
+                                typeof favoritesError === 'string'
+                                    ? favoritesError
+                                    : 'Une erreur est survenue.'
+                            }
+                            buttonText="Réessayer"
+                            onRetry={handleRefresh}
+                            isRetrying={isRefreshing}
+                        />
+
+                    ) : songs.length > 0 ? (
+
+                        <>
+
+                            {/* Conserver les données locales
+                                si le rafraîchissement échoue */}
+                            {favoritesError && (
+
+                                <View style={styles.errorBanner}>
+
+                                    <Ionicons
+                                        name="alert-circle-outline"
+                                        size={22}
+                                        color={colors.text}
+                                    />
+
+                                    <Text style={styles.errorText}>
+                                        Impossible d'actualiser les favoris.
+                                    </Text>
+
+                                    <Pressable
+                                        onPress={handleRefresh}
+                                        disabled={isRefreshing}
+                                        accessibilityRole="button"
+                                        accessibilityLabel="Réessayer"
+                                    >
+
+                                        <Ionicons
+                                            name="refresh"
+                                            size={22}
+                                            color={colors.primary}
+                                        />
+
+                                    </Pressable>
+
+                                </View>
+
+                            )}
+
+                            {songs.map((song) => (
+
+                                <SongCard
+                                    key={String(song.id)}
+                                    song={song}
+                                    onPress={() =>
+                                        handleSongPress(song)
+                                    }
+                                    onPlay={() =>
+                                        handlePlaySong(song)
+                                    }
+                                />
+
+                            ))}
+
+                        </>
+
+                    ) : (
+
+                        <EmptyState
+                            icon="heart-outline"
+                            title="Aucun favori"
+                            message="Appuyez sur le cœur d'une chanson pour l'ajouter à vos favoris."
+                            buttonText="Explorer la musique"
+                            onPress={handleExplore}
+                        />
+
+                    )}
+
+                </View>
+
             </ScrollView>
 
         </SafeAreaView>
     );
 }
 
+// Styles dynamiques selon le thème
 const createStyles = (colors) =>
     StyleSheet.create({
 
@@ -244,6 +483,7 @@ const createStyles = (colors) =>
             backgroundColor: colors.background,
         },
 
+        // En-tête
         header: {
             flexDirection: 'row',
             alignItems: 'center',
@@ -266,11 +506,13 @@ const createStyles = (colors) =>
             textAlign: 'center',
         },
 
+        // Contenu
         content: {
             padding: 20,
             paddingBottom: 35,
         },
 
+        // Pochette des favoris
         cover: {
             width: '65%',
             maxWidth: 250,
@@ -296,6 +538,7 @@ const createStyles = (colors) =>
             lineHeight: 22,
         },
 
+        // Résumé des favoris
         summaryRow: {
             flexDirection: 'row',
             alignItems: 'center',
@@ -311,6 +554,7 @@ const createStyles = (colors) =>
             fontSize: 14,
         },
 
+        // Bouton de lecture
         playButton: {
             width: 58,
             height: 58,
@@ -324,46 +568,29 @@ const createStyles = (colors) =>
             opacity: 0.4,
         },
 
+        // Liste des chansons
         songList: {
             marginTop: 20,
         },
 
-        emptyContainer: {
-            alignItems: 'center',
-            paddingVertical: 45,
-            paddingHorizontal: 15,
-            gap: 15,
-        },
-
-        emptyTitle: {
-            color: colors.text,
-            fontSize: 22,
-            fontWeight: 'bold',
-        },
-
-        emptyText: {
-            color: colors.textSecondary,
-            fontSize: 15,
-            textAlign: 'center',
-            lineHeight: 22,
-        },
-
-        exploreButton: {
+        // Messages d'erreur
+        errorBanner: {
             flexDirection: 'row',
             alignItems: 'center',
-            justifyContent: 'center',
-            backgroundColor: colors.primary,
-            borderRadius: 25,
-            paddingVertical: 14,
-            paddingHorizontal: 22,
-            marginTop: 10,
+            borderWidth: 1,
+            borderColor: colors.border,
+            borderRadius: 12,
+            padding: 12,
             gap: 10,
+            marginTop: 15,
+            marginBottom: 10,
         },
 
-        exploreButtonText: {
-            color: colors.background,
-            fontSize: 15,
-            fontWeight: 'bold',
+        errorText: {
+            flex: 1,
+            color: colors.textSecondary,
+            fontSize: 13,
+            lineHeight: 19,
         },
 
     });
