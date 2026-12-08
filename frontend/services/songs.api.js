@@ -1,9 +1,25 @@
 const BASE_URL = process.env.EXPO_PUBLIC_API_URL ?? 'http://localhost:3000';
 
-export async function fetchSongs({ search = '', artistId = null } = {}) {
+export async function fetchSongs(options = {}) {
+    const safeOptions =
+        options && typeof options === 'object'
+            ? options
+            : { category: options };
+
+    const { search = '', artistId = null, category = null } = safeOptions;
     const params = new URLSearchParams();
-    if (search.trim()) params.set('search', search.trim());
-    if (artistId) params.set('artistId', String(artistId));
+
+    if (typeof search === 'string' && search.trim()) {
+        params.set('search', search.trim());
+    }
+
+    if (artistId) {
+        params.set('artistId', String(artistId));
+    }
+
+    if (category && String(category).trim()) {
+        params.set('category', String(category).trim().toLowerCase());
+    }
 
     const query = params.toString();
     const url = `${BASE_URL}/songs${query ? `?${query}` : ''}`;

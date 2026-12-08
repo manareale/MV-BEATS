@@ -1,7 +1,11 @@
 -- ============================================
--- MV BEATS - CREATION DES TABLES
+-- MV BEATS - CREATION COMPLETE DE LA BASE DE DONNEES
 -- Cours : 420-512 - Developpement mobile
 -- ============================================
+
+CREATE DATABASE IF NOT EXISTS mv_beats
+    CHARACTER SET utf8mb4
+    COLLATE utf8mb4_unicode_ci;
 
 USE mv_beats;
 
@@ -47,6 +51,7 @@ CREATE TABLE IF NOT EXISTS songs (
     external_id VARCHAR(100) NOT NULL,
     source VARCHAR(50) NOT NULL DEFAULT 'JAMENDO',
     artist_id INT NOT NULL,
+    category VARCHAR(50) NULL,
     title VARCHAR(255) NOT NULL,
     duration INT UNSIGNED,
     cover_uri TEXT,
@@ -69,10 +74,7 @@ CREATE TABLE IF NOT EXISTS playlists (
     name VARCHAR(150) NOT NULL,
     description TEXT,
     is_deleted BOOLEAN NOT NULL DEFAULT FALSE,
-<<<<<<< HEAD
     client_operation_id VARCHAR(64) NULL UNIQUE,
-=======
->>>>>>> 506503bb99e7d775fa0568892b1344a0dca71e10
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
         ON UPDATE CURRENT_TIMESTAMP,
@@ -114,14 +116,10 @@ CREATE TABLE IF NOT EXISTS favorites (
     profile_id INT NOT NULL,
     song_id INT NOT NULL,
     is_deleted BOOLEAN NOT NULL DEFAULT FALSE,
-<<<<<<< HEAD
     client_operation_id VARCHAR(64) NULL UNIQUE,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
         ON UPDATE CURRENT_TIMESTAMP,
-=======
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
->>>>>>> 506503bb99e7d775fa0568892b1344a0dca71e10
 
     UNIQUE KEY uq_favorite (profile_id, song_id),
 
@@ -204,8 +202,4 @@ CREATE TABLE IF NOT EXISTS sessions (
 );
 
 -- VERIFICATION
-<<<<<<< HEAD
 SHOW TABLES;
-=======
-SHOW TABLES;
->>>>>>> 506503bb99e7d775fa0568892b1344a0dca71e10

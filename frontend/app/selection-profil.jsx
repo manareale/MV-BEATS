@@ -1,10 +1,13 @@
+import { useState } from 'react';
 
 import {
   View,
   Text,
+  TextInput,
   Pressable,
   StyleSheet,
   ScrollView,
+  ActivityIndicator,
 } from 'react-native';
 
 import {
@@ -15,23 +18,56 @@ import { Ionicons } from '@expo/vector-icons';
 
 import { useTheme } from '../contexts/ThemeContext';
 import { useAuth } from '../contexts/AuthContext';
-import { profiles } from '../data/mockData';
 
 export default function SelectionProfil() {
 
   const { colors } = useTheme();
 
   const {
+    user,
+    profiles,
     selectProfile,
+    createNewProfile,
     logout,
   } = useAuth();
 
+  const safeProfiles = Array.isArray(profiles) ? profiles : [];
   const styles = createStyles(colors);
+
+  const [isCreating, setIsCreating] = useState(false);
+  const [newProfileName, setNewProfileName] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState('');
+
+  const handleCreateProfile = async () => {
+    setError('');
+    const cleanName = newProfileName.trim();
+
+    if (!cleanName) {
+      setError('Veuillez entrer un nom de profil.');
+      return;
+    }
+
+    setSubmitting(true);
+    const result = await createNewProfile(cleanName);
+    setSubmitting(false);
+
+    if (!result.success) {
+      setError(result.message || 'Impossible de créer le profil.');
+      return;
+    }
+
+    setNewProfileName('');
+    setIsCreating(false);
+  };
 
   return (
     <SafeAreaView style={styles.container}>
 
-      <ScrollView contentContainerStyle={styles.content}>
+      <ScrollView
+        contentContainerStyle={styles.content}
+        keyboardShouldPersistTaps="handled"
+      >
 
         {/* Logo */}
         <View style={styles.header}>
@@ -56,48 +92,120 @@ export default function SelectionProfil() {
           Sélectionne ton profil
         </Text>
 
-        {/* Liste des profils temporaires */}
-        {profiles.map((profile) => (
+        {/* Liste des profils */}
+        {safeProfiles.map((profile) => {
+          const effectiveRole = (
+            profile.role || user?.role || 'client'
+          ).toLowerCase();
 
-          <Pressable
-            key={profile.id}
-            style={styles.profileCard}
-            onPress={() => selectProfile(profile)}
-            accessibilityRole="button"
-            accessibilityLabel={
-              `Sélectionner ${profile.name}`
-            }
-          >
+          return (
+            <Pressable
+              key={profile.id}
+              style={styles.profileCard}
+              onPress={() => selectProfile(profile)}
+              accessibilityRole="button"
+              accessibilityLabel={`Sélectionner ${profile.name}`}
+            >
 
-            <View style={styles.avatar}>
+              <View style={styles.avatar}>
 
-              <Ionicons
-                name={
-                  profile.role === 'admin'
-                    ? 'shield-checkmark'
-                    : 'person'
+                <Ionicons
+                  name={
+                    effectiveRole === 'admin'
+                      ? 'shield-checkmark'
+                      : 'person'
+                  }
+                  size={42}
+                  color={colors.primary}
+                />
+
+              </View>
+
+              <Text style={styles.profileName}>
+                {profile.name}
+              </Text>
+
+              <Text style={styles.profileRole}>
+                {
+                  effectiveRole === 'admin'
+                    ? 'Profil administrateur'
+                    : 'Profil d’écoute'
                 }
-                size={42}
-                color={colors.primary}
-              />
+              </Text>
 
+            </Pressable>
+          );
+        })}
+
+        {/* Formulaire d'ajout de profil */}
+        {isCreating ? (
+          <View style={styles.createCard}>
+            <Text style={styles.createTitle}>
+              Nouveau profil
+            </Text>
+
+            <TextInput
+              style={styles.input}
+              placeholder="Nom du profil"
+              placeholderTextColor={colors.textSecondary}
+              value={newProfileName}
+              onChangeText={setNewProfileName}
+              autoFocus
+            />
+
+            {error !== '' && (
+              <Text style={styles.errorText}>
+                {error}
+              </Text>
+            )}
+
+            <View style={styles.createActions}>
+              <Pressable
+                style={styles.cancelButton}
+                onPress={() => {
+                  setIsCreating(false);
+                  setNewProfileName('');
+                  setError('');
+                }}
+                disabled={submitting}
+              >
+                <Text style={styles.cancelButtonText}>
+                  Annuler
+                </Text>
+              </Pressable>
+
+              <Pressable
+                style={styles.confirmButton}
+                onPress={handleCreateProfile}
+                disabled={submitting}
+              >
+                {submitting ? (
+                  <ActivityIndicator size="small" color="#FFFFFF" />
+                ) : (
+                  <Text style={styles.confirmButtonText}>
+                    Créer
+                  </Text>
+                )}
+              </Pressable>
             </View>
+          </View>
+        ) : (
+          <Pressable
+            style={styles.addProfileButton}
+            onPress={() => setIsCreating(true)}
+            accessibilityRole="button"
+          >
+            <Ionicons
+              name="add-circle-outline"
+              size={22}
+              color={colors.primary}
+            />
 
-            <Text style={styles.profileName}>
-              {profile.name}
+            <Text style={styles.addProfileText}>
+              Ajouter un profil
             </Text>
-
-            <Text style={styles.profileRole}>
-              {
-                profile.role === 'admin'
-                  ? 'Profil administrateur'
-                  : 'Profil standard'
-              }
-            </Text>
-
           </Pressable>
-
-        ))}
+        )}
 
         {/* Retour à la connexion */}
         <Pressable
@@ -195,6 +303,90 @@ const createStyles = (colors) =>
       color: colors.textSecondary,
       fontSize: 13,
       marginTop: 7,
+    },
+
+    addProfileButton: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      borderWidth: 1,
+      borderColor: colors.primary,
+      borderRadius: 14,
+      padding: 15,
+      gap: 8,
+      marginBottom: 10,
+    },
+
+    addProfileText: {
+      color: colors.primary,
+      fontSize: 15,
+      fontWeight: '600',
+    },
+
+    createCard: {
+      backgroundColor: colors.surface,
+      borderWidth: 1,
+      borderColor: colors.border,
+      borderRadius: 18,
+      padding: 20,
+      marginBottom: 15,
+      gap: 12,
+    },
+
+    createTitle: {
+      color: colors.text,
+      fontSize: 17,
+      fontWeight: 'bold',
+    },
+
+    input: {
+      backgroundColor: colors.background,
+      borderWidth: 1,
+      borderColor: colors.border,
+      borderRadius: 12,
+      paddingHorizontal: 14,
+      height: 48,
+      color: colors.text,
+      fontSize: 15,
+    },
+
+    errorText: {
+      color: colors.error,
+      fontSize: 13,
+    },
+
+    createActions: {
+      flexDirection: 'row',
+      justifyContent: 'flex-end',
+      gap: 10,
+      marginTop: 4,
+    },
+
+    cancelButton: {
+      paddingVertical: 10,
+      paddingHorizontal: 16,
+      borderRadius: 10,
+    },
+
+    cancelButtonText: {
+      color: colors.textSecondary,
+      fontSize: 14,
+      fontWeight: '600',
+    },
+
+    confirmButton: {
+      backgroundColor: colors.primary,
+      paddingVertical: 10,
+      paddingHorizontal: 20,
+      borderRadius: 10,
+      minWidth: 80,
+      alignItems: 'center',
+    },
+
+    confirmButtonText: {
+      color: colors.background === '#F5F5F5' ? '#FFFFFF' : '#121212',
+      fontSize: 14,
+      fontWeight: 'bold',
     },
 
     logoutButton: {

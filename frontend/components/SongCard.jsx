@@ -120,6 +120,7 @@ export default function SongCard({
 
       {/* Bouton des favoris */}
       <FavoriteButton
+        song={song}
         songId={song.id}
         size={22}
       />
