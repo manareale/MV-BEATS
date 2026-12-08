@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { requireAuth, requireRole } from '../../middlewares/auth.middleware.js'; // adapte le chemin
+import { requireAuth, requireRole } from '../../middleware/auth.js';
 import {
     getSongs,
     filterSongs,

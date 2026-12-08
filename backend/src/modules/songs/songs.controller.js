@@ -1,4 +1,4 @@
-import * as songsService from '../../services/songs.service.js';
+import * as songsService from './songs.service.js';
 
 const isAdmin = (req) => String(req.user?.role ?? '').toUpperCase() === 'ADMIN';
 

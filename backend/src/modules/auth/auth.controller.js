@@ -1,4 +1,4 @@
-import * as authService from '../../services/auth.service.js';
+import * as authService from './auth.service.js';
 
 const emailValide = (e) => typeof e === 'string' && /^\S+@\S+\.\S+$/.test(e);
 

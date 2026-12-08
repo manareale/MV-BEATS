@@ -1,4 +1,4 @@
-import * as syncService from '../services/sync.service.js';
+import * as syncService from './sync.service.js';
 
 export async function pushSync(req, res, next) {
   try {

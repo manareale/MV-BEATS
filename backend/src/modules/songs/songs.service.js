@@ -1,5 +1,5 @@
 import crypto from 'crypto';
-import pool from '../config/database.js';
+import pool from '../../config/database.js';
 
 const BASE_SELECT = `
     SELECT
