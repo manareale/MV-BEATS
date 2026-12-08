@@ -31,56 +31,151 @@ import EmptyState from '../../components/EmptyState';
 import ErrorState from '../../components/ErrorState';
 import LoadingState from '../../components/LoadingState';
 
-// Catégories temporaires
-import { categories } from '../../data/mockData';
-
 // Service API
 import { fetchSongs } from '../../services/songs.api';
 
 // ==========================================
-// NORMALISATION DES CHANSONS
+// CATÉGORIES MUSICALES
 // ==========================================
 
+const CATEGORIES = [
+    {
+        id: 'hiphop',
+        slug: 'hiphop',
+        name: 'Hip-Hop',
+        color: '#BA5D07',
+    },
+    {
+        id: 'pop',
+        slug: 'pop',
+        name: 'Pop',
+        color: '#E13300',
+    },
+    {
+        id: 'rock',
+        slug: 'rock',
+        name: 'Rock',
+        color: '#8D67AB',
+    },
+    {
+        id: 'jazz',
+        slug: 'jazz',
+        name: 'Jazz',
+        color: '#B49BC8',
+    },
+    {
+        id: 'electronic',
+        slug: 'electronic',
+        name: 'Électronique',
+        color: '#477D95',
+    },
+    {
+        id: 'ambient',
+        slug: 'ambient',
+        name: 'Ambient',
+        color: '#148A08',
+    },
+    {
+        id: 'classical',
+        slug: 'classical',
+        name: 'Classique',
+        color: '#1E3264',
+    },
+    {
+        id: 'reggae',
+        slug: 'reggae',
+        name: 'Reggae',
+        color: '#E8115B',
+    },
+];
+
+// ==========================================
+// FONCTIONS UTILITAIRES
+// ==========================================
+
+// Normaliser le texte pour faciliter la recherche
+const normalizeText = (value) => {
+
+    return String(value ?? '')
+        .trim()
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '');
+
+};
+
+// Récupérer l'identifiant d'une catégorie
+const getCategoryKey = (category) => {
+
+    if (!category) {
+        return '';
+    }
+
+    const value =
+        typeof category === 'object'
+            ? category.slug ??
+              category.id ??
+              category.name
+            : category;
+
+    return normalizeText(value);
+
+};
+
+// Normaliser les chansons provenant du backend
 const normalizeSong = (song) => {
 
     const coverUri =
         song.coverUri ||
-        song.image ||
         song.cover_uri ||
+        song.image ||
         song.cover_url ||
         song.image_url ||
         null;
 
+    const artist =
+        song.artist?.name ||
+        song.artistName ||
+        song.artist_name ||
+        (
+            typeof song.artist === 'string'
+                ? song.artist
+                : 'Artiste inconnu'
+        );
+
+    const album =
+        song.album?.name ||
+        song.album_name ||
+        (
+            typeof song.album === 'string'
+                ? song.album
+                : 'Album inconnu'
+        );
+
+    const duration = Number(song.duration);
+
     return {
 
+        // Conserver les propriétés originales
         ...song,
 
         title:
             song.title ||
             'Titre inconnu',
 
-        artist:
-            song.artist?.name ||
-            song.artist_name ||
-            (
-                typeof song.artist === 'string'
-                    ? song.artist
-                    : 'Artiste inconnu'
-            ),
+        artist,
 
-        album:
-            song.album?.name ||
-            song.album_name ||
-            (
-                typeof song.album === 'string'
-                    ? song.album
-                    : 'Album inconnu'
-            ),
+        album,
 
-        // Compatibilité avec tous les composants
+        artistId:
+            song.artistId ??
+            song.artist_id ??
+            null,
+
+        // Compatibilité avec les composants existants
         image: coverUri,
 
-        coverUri: coverUri,
+        coverUri,
 
         audioUrl:
             song.audioUrl ||
@@ -88,17 +183,31 @@ const normalizeSong = (song) => {
             null,
 
         duration:
-            Number.isFinite(Number(song.duration))
-                ? Math.max(0, Number(song.duration))
+            Number.isFinite(duration)
+                ? Math.max(0, duration)
                 : 0,
 
-        categoryId:
-            song.categoryId ??
-            song.category_id ??
+        // Catégorie réelle provenant de MySQL
+        category:
+            getCategoryKey(song.category) ||
             null,
 
+        externalId:
+            song.externalId ??
+            song.external_id ??
+            null,
+
+        source:
+            song.source ||
+            'JAMENDO',
+
     };
+
 };
+
+// ==========================================
+// ÉCRAN EXPLORER
+// ==========================================
 
 export default function ExplorerScreen() {
 
@@ -121,23 +230,25 @@ export default function ExplorerScreen() {
 
     const [loading, setLoading] = useState(true);
 
+    const [refreshing, setRefreshing] =
+        useState(false);
+
     const [error, setError] = useState(null);
 
     const [reloadKey, setReloadKey] = useState(0);
 
     // ==========================================
-    // RECHERCHE ET FILTRAGE
+    // RECHERCHE ET FILTRES
     // ==========================================
 
-    const [searchQuery, setSearchQuery] = useState('');
+    const [searchQuery, setSearchQuery] =
+        useState('');
 
-    const [
-        selectedCategory,
-        setSelectedCategory,
-    ] = useState(null);
+    const [selectedCategory, setSelectedCategory] =
+        useState(null);
 
     // ==========================================
-    // CHARGEMENT DEPUIS LE BACKEND
+    // CHARGEMENT DU CATALOGUE RÉEL
     // ==========================================
 
     useEffect(() => {
@@ -148,10 +259,10 @@ export default function ExplorerScreen() {
 
             try {
 
-                setLoading(true);
                 setError(null);
 
-                // Appel réel au backend
+                // Charger toutes les chansons
+                // depuis le backend
                 const data = await fetchSongs();
 
                 if (!Array.isArray(data)) {
@@ -159,29 +270,34 @@ export default function ExplorerScreen() {
                     throw new Error(
                         'Format du catalogue musical invalide.'
                     );
+
                 }
 
                 if (!isMounted) {
                     return;
                 }
 
-                // Normaliser les données reçues
+                // Normaliser les données
                 const normalizedSongs = data
                     .filter(
                         (song) => song?.id != null
                     )
                     .map(normalizeSong);
 
-                // Éviter les chansons dupliquées
+                // Supprimer les doublons
                 const uniqueSongs = Array.from(
+
                     new Map(
+
                         normalizedSongs.map(
                             (song) => [
                                 String(song.id),
                                 song,
                             ]
                         )
+
                     ).values()
+
                 );
 
                 setSongs(uniqueSongs);
@@ -198,7 +314,7 @@ export default function ExplorerScreen() {
                 );
 
                 setError(
-                    err.message ||
+                    err?.message ||
                     'Impossible de charger les chansons.'
                 );
 
@@ -207,8 +323,12 @@ export default function ExplorerScreen() {
                 if (isMounted) {
 
                     setLoading(false);
+                    setRefreshing(false);
+
                 }
+
             }
+
         };
 
         loadSongs();
@@ -216,6 +336,7 @@ export default function ExplorerScreen() {
         return () => {
 
             isMounted = false;
+
         };
 
     }, [reloadKey]);
@@ -229,6 +350,23 @@ export default function ExplorerScreen() {
         setReloadKey(
             (previous) => previous + 1
         );
+
+    };
+
+    // Actualiser en tirant la liste vers le bas
+    const refreshSongs = () => {
+
+        if (loading || refreshing) {
+            return;
+        }
+
+        setRefreshing(true);
+        setError(null);
+
+        setReloadKey(
+            (previous) => previous + 1
+        );
+
     };
 
     // ==========================================
@@ -248,14 +386,12 @@ export default function ExplorerScreen() {
                 return;
             }
 
+            // Utiliser l'identifiant MySQL
+            // lorsqu'il est disponible
             const artistKey =
-                String(song.artist)
-                    .trim()
-                    .toLowerCase();
-
-            if (!artistKey) {
-                return;
-            }
+                song.artistId != null
+                    ? `artist-${song.artistId}`
+                    : `name-${normalizeText(song.artist)}`;
 
             if (!artistsMap.has(artistKey)) {
 
@@ -266,8 +402,8 @@ export default function ExplorerScreen() {
                     name: song.artist,
 
                     image:
-                        song.artist_image ||
                         song.artistImage ||
+                        song.artist_image ||
                         null,
 
                     songCount: 1,
@@ -279,7 +415,9 @@ export default function ExplorerScreen() {
                 artistsMap.get(
                     artistKey
                 ).songCount += 1;
+
             }
+
         });
 
         return Array.from(
@@ -294,58 +432,37 @@ export default function ExplorerScreen() {
     }, [songs]);
 
     // ==========================================
-    // CATÉGORIES DISPONIBLES
-    // ==========================================
-
-    const availableCategories = useMemo(() => {
-
-        return categories.filter(
-            (category) =>
-                songs.some(
-                    (song) =>
-                        song.categoryId != null &&
-                        String(song.categoryId) ===
-                        String(category.id)
-                )
-        );
-
-    }, [songs]);
-
-    // ==========================================
     // FILTRAGE DES CHANSONS
     // ==========================================
 
     const normalizedQuery =
-        searchQuery.trim().toLowerCase();
+        normalizeText(searchQuery);
 
     const filteredSongs = useMemo(() => {
 
         return songs.filter((song) => {
 
             const title =
-                String(song.title ?? '')
-                    .toLowerCase();
+                normalizeText(song.title);
 
             const artist =
-                String(song.artist ?? '')
-                    .toLowerCase();
+                normalizeText(song.artist);
 
+            // Recherche par titre ou artiste
             const matchesSearch =
                 title.includes(normalizedQuery) ||
                 artist.includes(normalizedQuery);
 
+            // Filtrage strict par catégorie
             const matchesCategory =
                 selectedCategory === null ||
-                (
-                    song.categoryId != null &&
-                    String(song.categoryId) ===
-                    String(selectedCategory)
-                );
+                song.category === selectedCategory;
 
             return (
                 matchesSearch &&
                 matchesCategory
             );
+
         });
 
     }, [
@@ -358,47 +475,33 @@ export default function ExplorerScreen() {
         normalizedQuery !== '' ||
         selectedCategory !== null;
 
-    const activeCategory =
-        availableCategories.find(
-            (category) =>
-                String(category.id) ===
-                String(selectedCategory)
-        );
-
-    // Retirer une catégorie devenue indisponible
-    useEffect(() => {
-
-        if (
-            !loading &&
-            !error &&
-            selectedCategory !== null &&
-            !activeCategory
-        ) {
-
-            setSelectedCategory(null);
-        }
-
-    }, [
-        loading,
-        error,
-        selectedCategory,
-        activeCategory,
-    ]);
+    const activeCategory = CATEGORIES.find(
+        (category) =>
+            getCategoryKey(category) ===
+            selectedCategory
+    );
 
     // ==========================================
     // GESTION DES ACTIONS
     // ==========================================
 
-    // Sélectionner une catégorie
+    // Sélectionner ou désélectionner une catégorie
     const handleCategoryPress = (category) => {
+
+        const categoryKey =
+            getCategoryKey(category);
+
+        if (!categoryKey) {
+            return;
+        }
 
         setSelectedCategory(
             (previous) =>
-                String(previous) ===
-                String(category.id)
+                previous === categoryKey
                     ? null
-                    : category.id
+                    : categoryKey
         );
+
     };
 
     // Rechercher les chansons d'un artiste
@@ -407,6 +510,7 @@ export default function ExplorerScreen() {
         setSearchQuery(artist.name);
 
         setSelectedCategory(null);
+
     };
 
     // Réinitialiser les filtres
@@ -415,6 +519,7 @@ export default function ExplorerScreen() {
         setSearchQuery('');
 
         setSelectedCategory(null);
+
     };
 
     // Navigation vers le détail d'une chanson
@@ -432,6 +537,7 @@ export default function ExplorerScreen() {
             },
 
         });
+
     };
 
     // Lecture ou pause avec la file de lecture
@@ -441,6 +547,7 @@ export default function ExplorerScreen() {
             song,
             filteredSongs
         );
+
     };
 
     // ==========================================
@@ -464,10 +571,7 @@ export default function ExplorerScreen() {
 
             </Text>
 
-            {/* ============================= */}
-            {/* BARRE DE RECHERCHE */}
-            {/* ============================= */}
-
+            {/* Barre de recherche */}
             <View style={styles.searchContainer}>
 
                 <Ionicons
@@ -477,25 +581,41 @@ export default function ExplorerScreen() {
                 />
 
                 <TextInput
+
                     style={styles.searchInput}
+
                     placeholder="Chanson ou artiste..."
+
                     placeholderTextColor={
                         colors.textSecondary
                     }
+
                     value={searchQuery}
+
                     onChangeText={setSearchQuery}
+
                     autoCorrect={false}
+
                     returnKeyType="search"
+
                     accessibilityLabel="Rechercher une chanson"
+
                 />
 
                 {searchQuery.length > 0 && (
 
                     <Pressable
-                        onPress={() => setSearchQuery('')}
+
+                        onPress={() =>
+                            setSearchQuery('')
+                        }
+
                         style={styles.clearButton}
+
                         accessibilityRole="button"
+
                         accessibilityLabel="Effacer la recherche"
+
                     >
 
                         <Ionicons
@@ -510,10 +630,7 @@ export default function ExplorerScreen() {
 
             </View>
 
-            {/* ============================= */}
-            {/* CATÉGORIE ACTIVE */}
-            {/* ============================= */}
-
+            {/* Catégorie active */}
             {activeCategory && (
 
                 <View style={styles.activeFilter}>
@@ -525,11 +642,15 @@ export default function ExplorerScreen() {
                     </Text>
 
                     <Pressable
+
                         onPress={() =>
                             setSelectedCategory(null)
                         }
+
                         accessibilityRole="button"
+
                         accessibilityLabel="Retirer le filtre"
+
                     >
 
                         <Ionicons
@@ -544,48 +665,45 @@ export default function ExplorerScreen() {
 
             )}
 
-            {/* ============================= */}
-            {/* CATÉGORIES ET ARTISTES */}
-            {/* ============================= */}
-
+            {/* Catégories et artistes */}
             {!isFiltering && !loading && !error && (
 
                 <>
 
-                    {/* Catégories disponibles */}
-                    {availableCategories.length > 0 && (
+                    {/* Catégories musicales */}
+                    <View style={styles.section}>
 
-                        <View style={styles.section}>
+                        <SectionHeader
+                            title="Catégories"
+                        />
 
-                            <SectionHeader
-                                title="Catégories"
-                            />
+                        <View style={styles.categoriesContainer}>
 
-                            <View style={styles.categoriesContainer}>
+                            {CATEGORIES.map(
+                                (category) => (
 
-                                {availableCategories.map(
-                                    (category) => (
+                                    <CategoryChip
 
-                                        <CategoryChip
-                                            key={String(category.id)}
-                                            category={category}
-                                            onPress={() =>
-                                                handleCategoryPress(
-                                                    category
-                                                )
-                                            }
-                                        />
+                                        key={category.id}
 
-                                    )
-                                )}
+                                        category={category}
 
-                            </View>
+                                        onPress={() =>
+                                            handleCategoryPress(
+                                                category
+                                            )
+                                        }
+
+                                    />
+
+                                )
+                            )}
 
                         </View>
 
-                    )}
+                    </View>
 
-                    {/* Artistes du catalogue */}
+                    {/* Artistes du catalogue réel */}
                     {artists.length > 0 && (
 
                         <View style={styles.section}>
@@ -595,20 +713,29 @@ export default function ExplorerScreen() {
                             />
 
                             <ScrollView
+
                                 horizontal
-                                showsHorizontalScrollIndicator={false}
+
+                                showsHorizontalScrollIndicator={
+                                    false
+                                }
+
                             >
 
                                 {artists.map((artist) => (
 
                                     <ArtistCard
+
                                         key={artist.id}
+
                                         artist={artist}
+
                                         onPress={() =>
                                             handleArtistPress(
                                                 artist
                                             )
                                         }
+
                                     />
 
                                 ))}
@@ -623,18 +750,19 @@ export default function ExplorerScreen() {
 
             )}
 
-            {/* ============================= */}
-            {/* TITRE DE LA LISTE */}
-            {/* ============================= */}
-
+            {/* Titre de la liste */}
             <View style={styles.section}>
 
                 <SectionHeader
+
                     title={
-                        isFiltering
-                            ? 'Résultats de recherche'
-                            : 'Toutes les chansons'
+                        activeCategory
+                            ? `Catégorie : ${activeCategory.name}`
+                            : isFiltering
+                                ? 'Résultats de recherche'
+                                : 'Toutes les chansons'
                     }
+
                 />
 
                 {!loading && !error && (
@@ -663,7 +791,7 @@ export default function ExplorerScreen() {
 
     const renderEmptyState = () => {
 
-        // Chargement réel du catalogue
+        // Chargement du catalogue
         if (loading) {
 
             return (
@@ -674,6 +802,7 @@ export default function ExplorerScreen() {
                 />
 
             );
+
         }
 
         // Erreur de communication avec le backend
@@ -682,48 +811,62 @@ export default function ExplorerScreen() {
             return (
 
                 <ErrorState
+
                     icon="cloud-offline-outline"
+
                     title="Erreur de chargement"
+
                     message="Impossible de récupérer le catalogue musical. Vérifiez votre connexion et réessayez."
+
                     buttonText="Réessayer"
+
                     onRetry={retryLoadSongs}
+
                 />
 
             );
+
         }
 
         // Aucun résultat
         return (
 
             <EmptyState
+
                 icon={
                     isFiltering
                         ? 'search-outline'
                         : 'musical-notes-outline'
                 }
+
                 title={
                     isFiltering
                         ? 'Aucun résultat'
                         : 'Aucune chanson'
                 }
+
                 message={
                     isFiltering
                         ? 'Essayez une autre recherche ou retirez les filtres.'
                         : 'Aucune chanson disponible pour le moment.'
                 }
+
                 buttonText={
                     isFiltering
                         ? 'Réinitialiser les filtres'
                         : 'Actualiser'
                 }
+
                 onPress={
                     isFiltering
                         ? resetFilters
                         : retryLoadSongs
                 }
+
             />
 
         );
+
     };
 
     // ==========================================
@@ -733,8 +876,11 @@ export default function ExplorerScreen() {
     return (
 
         <SafeAreaView
+
             style={styles.container}
+
             edges={['top', 'left', 'right']}
+
         >
 
             <FlatList
@@ -752,9 +898,13 @@ export default function ExplorerScreen() {
                 renderItem={({ item }) => (
 
                     <SongCard
+
                         song={item}
+
                         onPress={handleSongPress}
+
                         onPlay={handlePlaySong}
+
                     />
 
                 )}
@@ -769,12 +919,10 @@ export default function ExplorerScreen() {
 
                 keyboardShouldPersistTaps="handled"
 
-                // Actualisation du catalogue
-                refreshing={loading}
+                refreshing={refreshing}
 
-                onRefresh={retryLoadSongs}
+                onRefresh={refreshSongs}
 
-                // Optimisation de la liste
                 initialNumToRender={10}
 
                 maxToRenderPerBatch={10}
@@ -786,6 +934,7 @@ export default function ExplorerScreen() {
         </SafeAreaView>
 
     );
+
 }
 
 // ==========================================

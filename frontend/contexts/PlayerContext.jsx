@@ -13,155 +13,307 @@ import {
 
 import { useHistory } from './HistoryContext';
 
+// ==========================================
+// CRÉATION DU CONTEXTE
+// ==========================================
+
 const PlayerContext = createContext(null);
+
+// ==========================================
+// FONCTIONS UTILITAIRES
+// ==========================================
+
+// Comparer les identifiants
+const sameId = (firstId, secondId) => {
+    return (
+        firstId != null &&
+        secondId != null &&
+        String(firstId) === String(secondId)
+    );
+};
+
+// Récupérer une URL audio valide
+const getAudioUri = (song) => {
+    return [
+        song?.audioUrl,
+        song?.audio_url,
+    ].find(
+        (value) =>
+            typeof value === 'string' &&
+            value.trim().length > 0
+    )?.trim() ?? null;
+};
+
+// Sécuriser les valeurs numériques
+const safeNumber = (value) => {
+    const number = Number(value);
+
+    return Number.isFinite(number)
+        ? Math.max(0, number)
+        : 0;
+};
+
+// ==========================================
+// PROVIDER DU LECTEUR AUDIO
+// ==========================================
 
 export function PlayerProvider({ children }) {
 
     // Historique d'écoute
     const { addToHistory } = useHistory();
 
-    // Références du lecteur audio
+    // ==========================================
+    // RÉFÉRENCES DU LECTEUR
+    // ==========================================
+
     const playerRef = useRef(null);
     const statusSubRef = useRef(null);
+
+    // Identifier chaque demande de lecture
     const requestRef = useRef(0);
+
+    // Indiquer si la chanson est terminée
     const finishedRef = useRef(false);
+
+    // Indiquer si le lecteur est en chargement
     const loadingRef = useRef(false);
 
-    // États du lecteur
+    // ==========================================
+    // ÉTATS DU LECTEUR
+    // ==========================================
+
     const [currentSong, setCurrentSong] = useState(null);
+
     const [isPlaying, setIsPlaying] = useState(false);
+
     const [isLoading, setIsLoading] = useState(false);
+
     const [position, setPosition] = useState(0);
+
     const [duration, setDuration] = useState(0);
+
     const [error, setError] = useState(null);
 
-    // File de lecture
-    const [queue, setQueue] = useState([]);
-    const queueRef = useRef([]);
+    // ==========================================
+    // FILE DE LECTURE
+    // ==========================================
 
-    // Récupérer l'URL audio d'une chanson
-    const getAudioUri = (song) => {
-        return song?.audioUrl || song?.audio_url || null;
-    };
+    const [queue, setQueue] = useState([]);
+
+    const queueRef = useRef([]);
 
     // Modifier la file de lecture
     const setPlaybackQueue = (songList) => {
 
-        const validSongs = Array.isArray(songList)
-            ? songList.filter(
-                (song) => song?.id != null && getAudioUri(song)
-            )
-            : [];
+        const validSongs = [];
+
+        const seenIds = new Set();
+
+        if (Array.isArray(songList)) {
+
+            songList.forEach((song) => {
+
+                // Ignorer les chansons invalides
+                if (
+                    song?.id == null ||
+                    !getAudioUri(song)
+                ) {
+                    return;
+                }
+
+                const songKey = String(song.id);
+
+                // Éviter les doublons
+                if (seenIds.has(songKey)) {
+                    return;
+                }
+
+                seenIds.add(songKey);
+
+                validSongs.push(song);
+            });
+        }
 
         queueRef.current = validSongs;
+
         setQueue(validSongs);
     };
 
-    // Libérer les ressources du lecteur
+    // ==========================================
+    // NETTOYAGE DU LECTEUR AUDIO
+    // ==========================================
+
     const cleanupPlayer = () => {
 
         const subscription = statusSubRef.current;
+
         const player = playerRef.current;
 
         statusSubRef.current = null;
+
         playerRef.current = null;
 
+        // Supprimer l'écouteur d'événements
         if (subscription) {
+
             try {
+
                 subscription.remove();
+
             } catch (err) {
-                console.warn('Erreur abonnement audio :', err);
+
+                console.warn(
+                    'Erreur abonnement audio :',
+                    err
+                );
             }
         }
 
+        // Libérer les ressources audio
         if (player) {
 
             try {
+
                 player.pause();
+
             } catch (err) {
-                console.warn('Erreur pause audio :', err);
+
+                console.warn(
+                    'Erreur pause audio :',
+                    err
+                );
             }
 
             try {
+
                 player.remove();
+
             } catch (err) {
-                console.warn('Erreur nettoyage audio :', err);
+
+                console.warn(
+                    'Erreur nettoyage audio :',
+                    err
+                );
             }
         }
     };
 
-    // Lancer une chanson
-    const playSong = async (song, songList = null) => {
+    // ==========================================
+    // LANCER UNE CHANSON
+    // ==========================================
 
+    const playSong = async (
+        song,
+        songList = null
+    ) => {
+
+        // Vérifier la chanson
         if (!song || song.id == null) {
             return;
         }
 
         const audioUri = getAudioUri(song);
 
+        // Vérifier la présence d'une source audio
         if (!audioUri) {
-            setError('Cette chanson ne possède pas de source audio.');
+
+            setError(
+                'Cette chanson ne possède pas de source audio.'
+            );
+
             return;
         }
 
-        // Actualiser la file de lecture si elle est fournie
+        // Normaliser les informations audio
+        const playableSong = {
+            ...song,
+            audioUrl: audioUri,
+            duration: safeNumber(song.duration),
+        };
+
+        // Actualiser la file si elle est fournie
         if (Array.isArray(songList)) {
+
             setPlaybackQueue(songList);
         }
 
-        // Ajouter la chanson si elle ne figure pas dans la file
+        // Vérifier si la chanson est déjà dans la file
         const exists = queueRef.current.some(
-            (item) => String(item.id) === String(song.id)
+            (item) =>
+                sameId(item.id, playableSong.id)
         );
 
+        // Ajouter la chanson si nécessaire
         if (!exists) {
+
             setPlaybackQueue([
                 ...queueRef.current,
-                song,
+                playableSong,
             ]);
         }
 
-        // Identifier cette demande de lecture
+        // Identifier cette nouvelle demande
         const requestId = ++requestRef.current;
 
+        // Arrêter et supprimer l'ancien lecteur
         cleanupPlayer();
 
         finishedRef.current = false;
+
         loadingRef.current = true;
 
-        setCurrentSong(song);
+        // Réinitialiser les états
+        setCurrentSong(playableSong);
+
         setPosition(0);
-        setDuration(Number(song.duration) || 0);
+
+        setDuration(playableSong.duration);
+
         setIsPlaying(false);
+
         setIsLoading(true);
+
         setError(null);
 
         try {
 
             // Configuration audio du téléphone
             await setAudioModeAsync({
+
+                // Autoriser la lecture en mode silencieux
                 playsInSilentMode: true,
+
+                // Lecture en arrière-plan désactivée
                 shouldPlayInBackground: false,
             });
 
-            // Ignorer une ancienne demande de lecture
+            // Ignorer une ancienne demande
             if (requestId !== requestRef.current) {
                 return;
             }
 
+            // Créer le lecteur audio
             const player = createAudioPlayer({
                 uri: audioUri,
             });
 
             playerRef.current = player;
 
+            // Empêcher plusieurs enregistrements
+            // pour une même lecture
             let historyRecorded = false;
 
-            // Observer l'état réel du lecteur
+            // ==========================================
+            // OBSERVER L'ÉTAT RÉEL DU LECTEUR
+            // ==========================================
+
             statusSubRef.current = player.addListener(
+
                 'playbackStatusUpdate',
+
                 (status) => {
 
+                    // Ignorer les événements d'un ancien lecteur
                     if (
                         requestId !== requestRef.current ||
                         playerRef.current !== player
@@ -169,41 +321,76 @@ export function PlayerProvider({ children }) {
                         return;
                     }
 
+                    // Attendre le chargement audio
                     if (!status.isLoaded) {
                         return;
                     }
 
                     loadingRef.current = false;
+
                     setIsLoading(false);
 
-                    setIsPlaying(Boolean(status.playing));
-
-                    setPosition(
-                        Number(status.currentTime) || 0
+                    // État réel de lecture
+                    setIsPlaying(
+                        Boolean(status.playing)
                     );
 
-                    if (
-                        Number.isFinite(status.duration) &&
-                        status.duration > 0
-                    ) {
-                        setDuration(status.duration);
+                    // Position actuelle en secondes
+                    setPosition(
+                        safeNumber(status.currentTime)
+                    );
+
+                    // Durée réelle de la chanson
+                    const actualDuration = safeNumber(
+                        status.duration
+                    );
+
+                    if (actualDuration > 0) {
+
+                        setDuration(actualDuration);
                     }
 
-                    // Enregistrer uniquement une lecture réelle
-                    if (status.playing && !historyRecorded) {
+                    // ==========================================
+                    // ENREGISTREMENT DANS L'HISTORIQUE
+                    // ==========================================
+
+                    // Enregistrer uniquement lorsque
+                    // la lecture commence réellement
+                    if (
+                        status.playing &&
+                        !historyRecorded
+                    ) {
 
                         historyRecorded = true;
 
                         try {
+
+                            // Transmettre la chanson complète
                             Promise.resolve(
-                                addToHistory(song.id)
-                            ).catch((err) => {
-                                console.warn(
-                                    'Erreur historique :',
-                                    err
-                                );
-                            });
+                                addToHistory(playableSong)
+                            )
+                                .then((result) => {
+
+                                    if (
+                                        result?.success === false
+                                    ) {
+
+                                        console.warn(
+                                            'Historique :',
+                                            result.message
+                                        );
+                                    }
+                                })
+                                .catch((err) => {
+
+                                    console.warn(
+                                        'Erreur historique :',
+                                        err
+                                    );
+                                });
+
                         } catch (err) {
+
                             console.warn(
                                 'Erreur historique :',
                                 err
@@ -211,7 +398,10 @@ export function PlayerProvider({ children }) {
                         }
                     }
 
-                    // Fin de la chanson
+                    // ==========================================
+                    // FIN DE LA CHANSON
+                    // ==========================================
+
                     if (status.didJustFinish) {
 
                         finishedRef.current = true;
@@ -219,19 +409,19 @@ export function PlayerProvider({ children }) {
                         setIsPlaying(false);
 
                         setPosition(
-                            status.duration ||
-                            Number(song.duration) ||
-                            0
+                            actualDuration ||
+                            playableSong.duration
                         );
                     }
                 }
             );
 
-            // Démarrer la lecture audio réelle
+            // Démarrer réellement la lecture
             player.play();
 
         } catch (err) {
 
+            // Ignorer les erreurs d'une ancienne demande
             if (requestId !== requestRef.current) {
                 return;
             }
@@ -241,6 +431,7 @@ export function PlayerProvider({ children }) {
             loadingRef.current = false;
 
             setIsPlaying(false);
+
             setIsLoading(false);
 
             setError(
@@ -254,7 +445,10 @@ export function PlayerProvider({ children }) {
         }
     };
 
-    // Mettre en pause
+    // ==========================================
+    // METTRE EN PAUSE
+    // ==========================================
+
     const pause = () => {
 
         // Annuler une lecture encore en préparation
@@ -267,6 +461,7 @@ export function PlayerProvider({ children }) {
             loadingRef.current = false;
 
             setIsLoading(false);
+
             setIsPlaying(false);
 
             return;
@@ -284,7 +479,10 @@ export function PlayerProvider({ children }) {
 
         } catch (err) {
 
-            console.warn('Erreur pause :', err);
+            console.warn(
+                'Erreur pause :',
+                err
+            );
 
             setError(
                 'Impossible de mettre la chanson en pause.'
@@ -292,19 +490,28 @@ export function PlayerProvider({ children }) {
         }
     };
 
-    // Reprendre la lecture
+    // ==========================================
+    // REPRENDRE LA LECTURE
+    // ==========================================
+
     const resume = async () => {
 
-        if (!currentSong || loadingRef.current) {
+        if (
+            !currentSong ||
+            loadingRef.current
+        ) {
             return;
         }
 
         // Recommencer une chanson terminée
+        // ou dont le lecteur a été supprimé
         if (
             finishedRef.current ||
             !playerRef.current
         ) {
+
             await playSong(currentSong);
+
             return;
         }
 
@@ -316,42 +523,59 @@ export function PlayerProvider({ children }) {
 
         } catch (err) {
 
-            console.warn('Erreur reprise :', err);
+            console.warn(
+                'Erreur reprise :',
+                err
+            );
 
             await playSong(currentSong);
         }
     };
 
-    // Alterner lecture et pause
+    // ==========================================
+    // ALTERNER LECTURE ET PAUSE
+    // ==========================================
+
     const togglePlay = async () => {
 
         if (!currentSong) {
             return;
         }
 
-        if (isPlaying || loadingRef.current) {
+        if (
+            isPlaying ||
+            loadingRef.current
+        ) {
+
             pause();
+
         } else {
+
             await resume();
         }
     };
 
-    // Lancer une chanson ou alterner lecture/pause
+    // ==========================================
+    // LANCER OU METTRE EN PAUSE UNE CHANSON
+    // ==========================================
+
     const playOrToggle = async (
         song,
         songList = null
     ) => {
 
-        if (!song) {
+        if (song?.id == null) {
             return;
         }
 
+        // Si c'est la chanson actuellement sélectionnée
         if (
             currentSong &&
-            String(currentSong.id) === String(song.id)
+            sameId(currentSong.id, song.id)
         ) {
 
             if (Array.isArray(songList)) {
+
                 setPlaybackQueue(songList);
             }
 
@@ -359,60 +583,88 @@ export function PlayerProvider({ children }) {
 
         } else {
 
-            await playSong(song, songList);
+            await playSong(
+                song,
+                songList
+            );
         }
     };
 
-    // Chanson suivante
+    // ==========================================
+    // CHANSON SUIVANTE
+    // ==========================================
+
     const nextSong = async () => {
 
         const songList = queueRef.current;
 
-        if (!currentSong || songList.length === 0) {
+        if (
+            !currentSong ||
+            songList.length === 0
+        ) {
             return;
         }
 
         const currentIndex = songList.findIndex(
             (song) =>
-                String(song.id) === String(currentSong.id)
+                sameId(song.id, currentSong.id)
         );
 
+        // Revenir au début si on atteint la fin
         const nextIndex =
             (currentIndex + 1) % songList.length;
 
-        await playSong(songList[nextIndex]);
+        await playSong(
+            songList[nextIndex]
+        );
     };
 
-    // Chanson précédente
+    // ==========================================
+    // CHANSON PRÉCÉDENTE
+    // ==========================================
+
     const previousSong = async () => {
 
         const songList = queueRef.current;
 
-        if (!currentSong || songList.length === 0) {
+        if (
+            !currentSong ||
+            songList.length === 0
+        ) {
             return;
         }
 
         const currentIndex = songList.findIndex(
             (song) =>
-                String(song.id) === String(currentSong.id)
+                sameId(song.id, currentSong.id)
         );
 
         const previousIndex =
             currentIndex < 0
+
                 ? songList.length - 1
+
                 : (
-                    currentIndex - 1 + songList.length
+                    currentIndex -
+                    1 +
+                    songList.length
                 ) % songList.length;
 
-        await playSong(songList[previousIndex]);
+        await playSong(
+            songList[previousIndex]
+        );
     };
 
-    // Modifier la position de lecture
+    // ==========================================
+    // MODIFIER LA POSITION DE LECTURE
+    // ==========================================
+
     const seekTo = async (seconds) => {
 
         if (
             !currentSong ||
             !playerRef.current ||
+            loadingRef.current ||
             !Number.isFinite(seconds)
         ) {
             return;
@@ -421,14 +673,14 @@ export function PlayerProvider({ children }) {
         const player = playerRef.current;
 
         const maxDuration =
-            duration ||
-            Number(currentSong.duration) ||
-            0;
+            safeNumber(duration) ||
+            safeNumber(currentSong.duration);
 
         if (maxDuration <= 0) {
             return;
         }
 
+        // Empêcher une position hors limites
         const newPosition = Math.max(
             0,
             Math.min(seconds, maxDuration)
@@ -450,6 +702,11 @@ export function PlayerProvider({ children }) {
 
         } catch (err) {
 
+            // Ignorer les erreurs d'un ancien lecteur
+            if (playerRef.current !== player) {
+                return;
+            }
+
             console.warn(
                 'Erreur déplacement audio :',
                 err
@@ -461,27 +718,43 @@ export function PlayerProvider({ children }) {
         }
     };
 
-    // Arrêter complètement le lecteur
+    // ==========================================
+    // ARRÊTER COMPLÈTEMENT LE LECTEUR
+    // ==========================================
+
     const stop = () => {
 
+        // Invalider les anciennes demandes
         requestRef.current++;
 
+        // Libérer les ressources audio
         cleanupPlayer();
 
         finishedRef.current = false;
+
         loadingRef.current = false;
 
+        // Réinitialiser tous les états
         setIsPlaying(false);
+
         setIsLoading(false);
+
         setPosition(0);
+
         setDuration(0);
+
         setCurrentSong(null);
+
         setError(null);
 
+        // Vider la file de lecture
         setPlaybackQueue([]);
     };
 
-    // Nettoyage lors du démontage du composant
+    // ==========================================
+    // NETTOYAGE AU DÉMONTAGE
+    // ==========================================
+
     useEffect(() => {
 
         return () => {
@@ -493,25 +766,38 @@ export function PlayerProvider({ children }) {
 
     }, []);
 
-    // Durée totale
-    const totalDuration =
-        duration > 0
-            ? duration
-            : Number(currentSong?.duration) || 0;
+    // ==========================================
+    // DURÉE ET PROGRESSION
+    // ==========================================
 
-    // Progression réelle entre 0 et 1
+    const totalDuration =
+        safeNumber(duration) ||
+        safeNumber(currentSong?.duration);
+
+    // Progression comprise entre 0 et 1
     const progress =
         totalDuration > 0
+
             ? Math.max(
                 0,
-                Math.min(1, position / totalDuration)
+                Math.min(
+                    1,
+                    position / totalDuration
+                )
             )
+
             : 0;
+
+    // ==========================================
+    // DONNÉES PARTAGÉES
+    // ==========================================
 
     return (
 
         <PlayerContext.Provider
             value={{
+
+                // Informations du lecteur
                 currentSong,
                 isPlaying,
                 isLoading,
@@ -520,9 +806,11 @@ export function PlayerProvider({ children }) {
                 progress,
                 error,
 
+                // File de lecture
                 queue,
                 setPlaybackQueue,
 
+                // Actions audio
                 playSong,
                 playOrToggle,
                 pause,
@@ -538,11 +826,13 @@ export function PlayerProvider({ children }) {
             {children}
 
         </PlayerContext.Provider>
-
     );
 }
 
-// Hook personnalisé
+// ==========================================
+// HOOK PERSONNALISÉ
+// ==========================================
+
 export function usePlayer() {
 
     const context = useContext(PlayerContext);
