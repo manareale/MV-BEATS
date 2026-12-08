@@ -11,11 +11,14 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 
+// Contextes
 import { useTheme } from '../contexts/ThemeContext';
 import { useLibrary } from '../contexts/LibraryContext';
 import { usePlayer } from '../contexts/PlayerContext';
 
+// Composants réutilisables
 import SongCard from '../components/SongCard';
+import EmptyState from '../components/EmptyState';
 
 export default function FavoritesScreen() {
 
@@ -60,7 +63,9 @@ export default function FavoritesScreen() {
 
     // Lecture ou pause
     const handlePlaySong = (song) => {
+
         playOrToggle(song);
+
     };
 
     // Lancer la première chanson favorite
@@ -76,8 +81,11 @@ export default function FavoritesScreen() {
 
     };
 
+    // Navigation vers Explorer
     const handleExplore = () => {
+
         router.navigate('/explorer');
+
     };
 
     return (
@@ -140,7 +148,7 @@ export default function FavoritesScreen() {
 
                         {totalFavorites}{' '}
 
-                        {totalFavorites === 1
+                        {totalFavorites <= 1
                             ? 'chanson'
                             : 'chansons'}
 
@@ -172,11 +180,11 @@ export default function FavoritesScreen() {
                 </View>
 
                 {/* Liste des chansons favorites */}
-                {favoriteSongs.length > 0 ? (
+                <View style={styles.songList}>
 
-                    <View style={styles.songList}>
+                    {favoriteSongs.length > 0 ? (
 
-                        {favoriteSongs.map((song) => (
+                        favoriteSongs.map((song) => (
 
                             <SongCard
                                 key={song.id}
@@ -185,50 +193,22 @@ export default function FavoritesScreen() {
                                 onPlay={handlePlaySong}
                             />
 
-                        ))}
+                        ))
 
-                    </View>
+                    ) : (
 
-                ) : (
-
-                    <View style={styles.emptyContainer}>
-
-                        <Ionicons
-                            name="heart-outline"
-                            size={70}
-                            color={colors.textSecondary}
+                        // Composant réutilisable pour l'état vide
+                        <EmptyState
+                            icon="heart-outline"
+                            title="Aucun favori"
+                            message="Appuyez sur le cœur d'une chanson pour l'ajouter à vos favoris."
+                            buttonText="Explorer la musique"
+                            onPress={handleExplore}
                         />
 
-                        <Text style={styles.emptyTitle}>
-                            Aucun favori
-                        </Text>
+                    )}
 
-                        <Text style={styles.emptyText}>
-                            Appuyez sur le cœur d'une chanson
-                            pour l'ajouter à vos favoris.
-                        </Text>
-
-                        <Pressable
-                            style={styles.exploreButton}
-                            onPress={handleExplore}
-                            accessibilityRole="button"
-                        >
-
-                            <Ionicons
-                                name="search-outline"
-                                size={22}
-                                color={colors.background}
-                            />
-
-                            <Text style={styles.exploreButtonText}>
-                                Explorer la musique
-                            </Text>
-
-                        </Pressable>
-
-                    </View>
-
-                )}
+                </View>
 
             </ScrollView>
 
@@ -236,6 +216,7 @@ export default function FavoritesScreen() {
     );
 }
 
+// Styles dynamiques selon le thème
 const createStyles = (colors) =>
     StyleSheet.create({
 
@@ -244,6 +225,7 @@ const createStyles = (colors) =>
             backgroundColor: colors.background,
         },
 
+        // En-tête
         header: {
             flexDirection: 'row',
             alignItems: 'center',
@@ -266,11 +248,13 @@ const createStyles = (colors) =>
             textAlign: 'center',
         },
 
+        // Contenu
         content: {
             padding: 20,
             paddingBottom: 35,
         },
 
+        // Pochette des favoris
         cover: {
             width: '65%',
             maxWidth: 250,
@@ -296,6 +280,7 @@ const createStyles = (colors) =>
             lineHeight: 22,
         },
 
+        // Résumé des favoris
         summaryRow: {
             flexDirection: 'row',
             alignItems: 'center',
@@ -311,6 +296,7 @@ const createStyles = (colors) =>
             fontSize: 14,
         },
 
+        // Bouton de lecture
         playButton: {
             width: 58,
             height: 58,
@@ -324,46 +310,9 @@ const createStyles = (colors) =>
             opacity: 0.4,
         },
 
+        // Liste des chansons ou état vide
         songList: {
             marginTop: 20,
-        },
-
-        emptyContainer: {
-            alignItems: 'center',
-            paddingVertical: 45,
-            paddingHorizontal: 15,
-            gap: 15,
-        },
-
-        emptyTitle: {
-            color: colors.text,
-            fontSize: 22,
-            fontWeight: 'bold',
-        },
-
-        emptyText: {
-            color: colors.textSecondary,
-            fontSize: 15,
-            textAlign: 'center',
-            lineHeight: 22,
-        },
-
-        exploreButton: {
-            flexDirection: 'row',
-            alignItems: 'center',
-            justifyContent: 'center',
-            backgroundColor: colors.primary,
-            borderRadius: 25,
-            paddingVertical: 14,
-            paddingHorizontal: 22,
-            marginTop: 10,
-            gap: 10,
-        },
-
-        exploreButtonText: {
-            color: colors.background,
-            fontSize: 15,
-            fontWeight: 'bold',
         },
 
     });

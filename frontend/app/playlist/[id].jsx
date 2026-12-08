@@ -23,12 +23,16 @@ import {
     useLocalSearchParams,
 } from 'expo-router';
 
+// Contextes
 import { useTheme } from '../../contexts/ThemeContext';
 import { useLibrary } from '../../contexts/LibraryContext';
 import { usePlayer } from '../../contexts/PlayerContext';
 
+// Composants réutilisables
 import SongCard from '../../components/SongCard';
 import AddSongsModal from '../../components/AddSongsModal';
+import EmptyState from '../../components/EmptyState';
+import ErrorState from '../../components/ErrorState';
 
 export default function PlaylistDetailScreen() {
 
@@ -53,6 +57,7 @@ export default function PlaylistDetailScreen() {
 
     const styles = createStyles(colors);
 
+    // Récupération de la playlist et de ses chansons
     const playlist = getPlaylistById(id);
     const playlistSongs = getPlaylistSongs(id);
 
@@ -66,7 +71,10 @@ export default function PlaylistDetailScreen() {
     const [addSongsVisible, setAddSongsVisible] =
         useState(false);
 
-    // Retour
+    // ==========================================
+    // NAVIGATION
+    // ==========================================
+
     const handleBack = () => {
 
         if (router.canGoBack()) {
@@ -76,6 +84,22 @@ export default function PlaylistDetailScreen() {
         }
 
     };
+
+    // Navigation vers Détail chanson
+    const handleSongPress = (song) => {
+
+        router.push({
+            pathname: '/chanson/[id]',
+            params: {
+                id: String(song.id),
+            },
+        });
+
+    };
+
+    // ==========================================
+    // MODIFICATION DE LA PLAYLIST
+    // ==========================================
 
     // Ouvrir le formulaire
     const handleOpenEdit = () => {
@@ -133,6 +157,10 @@ export default function PlaylistDetailScreen() {
 
     };
 
+    // ==========================================
+    // SUPPRESSION
+    // ==========================================
+
     // Supprimer la playlist
     const handleDelete = () => {
 
@@ -189,21 +217,15 @@ export default function PlaylistDetailScreen() {
 
     };
 
-    // Navigation vers Détail chanson
-    const handleSongPress = (song) => {
-
-        router.push({
-            pathname: '/chanson/[id]',
-            params: {
-                id: String(song.id),
-            },
-        });
-
-    };
+    // ==========================================
+    // LECTEUR MUSICAL
+    // ==========================================
 
     // Lecture ou pause
     const handlePlaySong = (song) => {
+
         playOrToggle(song);
+
     };
 
     // Lancer la première chanson
@@ -219,7 +241,10 @@ export default function PlaylistDetailScreen() {
 
     };
 
-    // Calculer la durée totale
+    // ==========================================
+    // DURÉE TOTALE
+    // ==========================================
+
     const totalDuration = playlistSongs.reduce(
         (total, song) => total + song.duration,
         0
@@ -245,54 +270,43 @@ export default function PlaylistDetailScreen() {
 
     };
 
-    // Playlist introuvable
+    // ==========================================
+    // GESTION DE LA PLAYLIST INTROUVABLE
+    // ==========================================
+
     if (!playlist) {
 
         return (
+
             <SafeAreaView style={styles.container}>
 
-                <View style={styles.notFoundContainer}>
-
-                    <Ionicons
-                        name="alert-circle-outline"
-                        size={75}
-                        color={colors.textSecondary}
-                    />
-
-                    <Text style={styles.emptyTitle}>
-                        Playlist introuvable
-                    </Text>
-
-                    <Text style={styles.emptyText}>
-                        Cette playlist n'existe pas
-                        ou a été supprimée.
-                    </Text>
-
-                    <Pressable
-                        style={styles.primaryButton}
-                        onPress={handleBack}
-                        accessibilityRole="button"
-                    >
-
-                        <Text style={styles.primaryButtonText}>
-                            Retour
-                        </Text>
-
-                    </Pressable>
-
-                </View>
+                <ErrorState
+                    icon="alert-circle-outline"
+                    title="Playlist introuvable"
+                    message="Cette playlist n'existe pas ou a été supprimée."
+                    buttonText="Retour aux playlists"
+                    onRetry={() => router.replace('/playlists')}
+                    fullScreen={true}
+                />
 
             </SafeAreaView>
+
         );
 
     }
 
+    // ==========================================
+    // AFFICHAGE PRINCIPAL
+    // ==========================================
+
     return (
+
         <SafeAreaView style={styles.container}>
 
             {/* En-tête */}
             <View style={styles.header}>
 
+                {/* Retour */}
                 <Pressable
                     style={styles.headerButton}
                     onPress={handleBack}
@@ -351,7 +365,10 @@ export default function PlaylistDetailScreen() {
                 showsVerticalScrollIndicator={false}
             >
 
-                {/* Pochette */}
+                {/* ============================= */}
+                {/* POCHETTE */}
+                {/* ============================= */}
+
                 {playlist.image ? (
 
                     <Image
@@ -381,7 +398,10 @@ export default function PlaylistDetailScreen() {
 
                 )}
 
-                {/* Informations */}
+                {/* ============================= */}
+                {/* INFORMATIONS */}
+                {/* ============================= */}
+
                 <Text style={styles.title}>
                     {playlist.name}
                 </Text>
@@ -399,7 +419,7 @@ export default function PlaylistDetailScreen() {
 
                             {playlistSongs.length}{' '}
 
-                            {playlistSongs.length === 1
+                            {playlistSongs.length <= 1
                                 ? 'chanson'
                                 : 'chansons'}
 
@@ -411,6 +431,7 @@ export default function PlaylistDetailScreen() {
 
                     </View>
 
+                    {/* Bouton lecture */}
                     <Pressable
                         style={[
                             styles.playButton,
@@ -436,90 +457,92 @@ export default function PlaylistDetailScreen() {
 
                 </View>
 
-                {/* Ajouter des chansons */}
-                <Pressable
-                    style={styles.addSongsButton}
-                    onPress={() => setAddSongsVisible(true)}
-                    accessibilityRole="button"
-                >
+                {/* ============================= */}
+                {/* LISTE DES CHANSONS */}
+                {/* ============================= */}
 
-                    <Ionicons
-                        name="add-circle-outline"
-                        size={24}
-                        color={colors.primary}
-                    />
-
-                    <Text style={styles.addSongsButtonText}>
-                        Ajouter des chansons
-                    </Text>
-
-                </Pressable>
-
-                {/* Liste des chansons */}
                 {playlistSongs.length > 0 ? (
 
-                    <View style={styles.songList}>
+                    <>
 
-                        {playlistSongs.map((song) => (
+                        {/* Ajouter des chansons */}
+                        <Pressable
+                            style={styles.addSongsButton}
+                            onPress={() => setAddSongsVisible(true)}
+                            accessibilityRole="button"
+                        >
 
-                            <View
-                                key={song.id}
-                                style={styles.songRow}
-                            >
+                            <Ionicons
+                                name="add-circle-outline"
+                                size={24}
+                                color={colors.primary}
+                            />
 
-                                <View style={styles.songCardContainer}>
+                            <Text style={styles.addSongsButtonText}>
+                                Ajouter des chansons
+                            </Text>
 
-                                    <SongCard
-                                        song={song}
-                                        onPress={handleSongPress}
-                                        onPlay={handlePlaySong}
-                                    />
+                        </Pressable>
+
+                        <View style={styles.songList}>
+
+                            {playlistSongs.map((song) => (
+
+                                <View
+                                    key={song.id}
+                                    style={styles.songRow}
+                                >
+
+                                    <View style={styles.songCardContainer}>
+
+                                        <SongCard
+                                            song={song}
+                                            onPress={handleSongPress}
+                                            onPlay={handlePlaySong}
+                                        />
+
+                                    </View>
+
+                                    {/* Retirer une chanson */}
+                                    <Pressable
+                                        style={styles.removeSongButton}
+                                        onPress={() =>
+                                            handleRemoveSong(song)
+                                        }
+                                        accessibilityRole="button"
+                                        accessibilityLabel={
+                                            `Retirer ${song.title}`
+                                        }
+                                    >
+
+                                        <Ionicons
+                                            name="remove-circle-outline"
+                                            size={26}
+                                            color={colors.error}
+                                        />
+
+                                    </Pressable>
 
                                 </View>
 
-                                <Pressable
-                                    style={styles.removeSongButton}
-                                    onPress={() =>
-                                        handleRemoveSong(song)
-                                    }
-                                    accessibilityRole="button"
-                                    accessibilityLabel={
-                                        `Retirer ${song.title}`
-                                    }
-                                >
+                            ))}
 
-                                    <Ionicons
-                                        name="remove-circle-outline"
-                                        size={26}
-                                        color={colors.error}
-                                    />
+                        </View>
 
-                                </Pressable>
-
-                            </View>
-
-                        ))}
-
-                    </View>
+                    </>
 
                 ) : (
 
-                    <View style={styles.emptyContainer}>
+                    // État vide de la playlist
+                    <View style={styles.songList}>
 
-                        <Ionicons
-                            name="musical-notes-outline"
-                            size={70}
-                            color={colors.textSecondary}
+                        <EmptyState
+                            icon="musical-notes-outline"
+                            title="Playlist vide"
+                            message="Cette playlist ne contient encore aucune chanson. Ajoutez vos chansons préférées."
+                            buttonText="Ajouter des chansons"
+                            onPress={() => setAddSongsVisible(true)}
                         />
-
-                        <Text style={styles.emptyTitle}>
-                            Playlist vide
-                        </Text>
-
-                        <Text style={styles.emptyText}>
-                            Cette playlist ne contient
-                            encore aucune chanson.
-                        </Text>
 
                     </View>
 
@@ -527,7 +550,10 @@ export default function PlaylistDetailScreen() {
 
             </ScrollView>
 
-            {/* Modal de modification */}
+            {/* ============================= */}
+            {/* MODAL DE MODIFICATION */}
+            {/* ============================= */}
+
             <Modal
                 visible={editVisible}
                 transparent
@@ -555,6 +581,7 @@ export default function PlaylistDetailScreen() {
                                 Modifier la playlist
                             </Text>
 
+                            {/* Nom */}
                             <Text style={styles.label}>
                                 Nom de la playlist *
                             </Text>
@@ -578,6 +605,7 @@ export default function PlaylistDetailScreen() {
                                 {name.length}/50
                             </Text>
 
+                            {/* Description */}
                             <Text style={styles.label}>
                                 Description
                             </Text>
@@ -606,6 +634,7 @@ export default function PlaylistDetailScreen() {
                                 {description.length}/200
                             </Text>
 
+                            {/* Erreur de validation */}
                             {error !== '' && (
 
                                 <Text
@@ -617,6 +646,7 @@ export default function PlaylistDetailScreen() {
 
                             )}
 
+                            {/* Enregistrer */}
                             <Pressable
                                 style={styles.primaryButton}
                                 onPress={handleSave}
@@ -629,6 +659,7 @@ export default function PlaylistDetailScreen() {
 
                             </Pressable>
 
+                            {/* Annuler */}
                             <Pressable
                                 style={styles.cancelButton}
                                 onPress={() => setEditVisible(false)}
@@ -649,7 +680,10 @@ export default function PlaylistDetailScreen() {
 
             </Modal>
 
-            {/* Modal d'ajout de chansons */}
+            {/* ============================= */}
+            {/* MODAL D'AJOUT DE CHANSONS */}
+            {/* ============================= */}
+
             <AddSongsModal
                 visible={addSongsVisible}
                 playlistId={playlist.id}
@@ -657,8 +691,14 @@ export default function PlaylistDetailScreen() {
             />
 
         </SafeAreaView>
+
     );
+
 }
+
+// ==========================================
+// STYLES DYNAMIQUES
+// ==========================================
 
 const createStyles = (colors) =>
     StyleSheet.create({
@@ -668,6 +708,7 @@ const createStyles = (colors) =>
             backgroundColor: colors.background,
         },
 
+        // En-tête
         header: {
             flexDirection: 'row',
             alignItems: 'center',
@@ -695,6 +736,7 @@ const createStyles = (colors) =>
             paddingBottom: 35,
         },
 
+        // Pochette
         cover: {
             width: '65%',
             maxWidth: 250,
@@ -715,6 +757,7 @@ const createStyles = (colors) =>
             marginBottom: 25,
         },
 
+        // Informations
         title: {
             color: colors.text,
             fontSize: 30,
@@ -748,6 +791,7 @@ const createStyles = (colors) =>
             fontSize: 14,
         },
 
+        // Lecture
         playButton: {
             width: 58,
             height: 58,
@@ -761,6 +805,7 @@ const createStyles = (colors) =>
             opacity: 0.4,
         },
 
+        // Ajouter des chansons
         addSongsButton: {
             flexDirection: 'row',
             alignItems: 'center',
@@ -780,6 +825,7 @@ const createStyles = (colors) =>
             fontWeight: '600',
         },
 
+        // Liste des chansons
         songList: {
             marginTop: 20,
         },
@@ -802,35 +848,7 @@ const createStyles = (colors) =>
             marginBottom: 10,
         },
 
-        emptyContainer: {
-            alignItems: 'center',
-            paddingVertical: 45,
-            paddingHorizontal: 15,
-            gap: 15,
-        },
-
-        notFoundContainer: {
-            flex: 1,
-            alignItems: 'center',
-            justifyContent: 'center',
-            padding: 30,
-            gap: 15,
-        },
-
-        emptyTitle: {
-            color: colors.text,
-            fontSize: 22,
-            fontWeight: 'bold',
-            textAlign: 'center',
-        },
-
-        emptyText: {
-            color: colors.textSecondary,
-            fontSize: 15,
-            textAlign: 'center',
-            lineHeight: 22,
-        },
-
+        // Modal de modification
         modalOverlay: {
             flex: 1,
             backgroundColor: 'rgba(0, 0, 0, 0.65)',

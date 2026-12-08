@@ -25,6 +25,7 @@ import { usePlayer } from '../../contexts/PlayerContext';
 // Composants
 import FavoriteButton from '../../components/FavoriteButton';
 import SelectPlaylistModal from '../../components/SelectPlaylistModal';
+import ErrorState from '../../components/ErrorState';
 
 // Données temporaires
 import {
@@ -72,6 +73,10 @@ export default function SongDetailScreen() {
     const isSongPlaying =
         isCurrentSong && isPlaying;
 
+    // ==========================================
+    // NAVIGATION
+    // ==========================================
+
     // Retour
     const handleBack = () => {
 
@@ -117,7 +122,10 @@ export default function SongDetailScreen() {
 
     };
 
-    // Formater la durée
+    // ==========================================
+    // FORMATAGE DE LA DURÉE
+    // ==========================================
+
     const formatDuration = (seconds) => {
 
         const minutes = Math.floor(seconds / 60);
@@ -130,49 +138,35 @@ export default function SongDetailScreen() {
 
     };
 
-    // Chanson introuvable
+    // ==========================================
+    // GESTION DE LA CHANSON INTROUVABLE
+    // ==========================================
+
     if (!song) {
 
         return (
+
             <SafeAreaView style={styles.container}>
 
-                <View style={styles.notFoundContainer}>
-
-                    <Ionicons
-                        name="alert-circle-outline"
-                        size={75}
-                        color={colors.textSecondary}
-                    />
-
-                    <Text style={styles.emptyTitle}>
-                        Chanson introuvable
-                    </Text>
-
-                    <Text style={styles.emptyText}>
-                        Cette chanson n'existe pas
-                        ou n'est plus disponible.
-                    </Text>
-
-                    <Pressable
-                        style={styles.primaryButton}
-                        onPress={handleBack}
-                        accessibilityRole="button"
-                    >
-
-                        <Text style={styles.primaryButtonText}>
-                            Retour
-                        </Text>
-
-                    </Pressable>
-
-                </View>
+                <ErrorState
+                    icon="alert-circle-outline"
+                    title="Chanson introuvable"
+                    message="Cette chanson n'existe pas ou n'est plus disponible."
+                    buttonText="Explorer les chansons"
+                    onRetry={() => router.replace('/explorer')}
+                    fullScreen={true}
+                />
 
             </SafeAreaView>
+
         );
 
     }
 
-    // Informations détaillées
+    // ==========================================
+    // INFORMATIONS DÉTAILLÉES
+    // ==========================================
+
     const informations = [
         {
             id: 'artist',
@@ -200,7 +194,12 @@ export default function SongDetailScreen() {
         },
     ];
 
+    // ==========================================
+    // AFFICHAGE PRINCIPAL
+    // ==========================================
+
     return (
+
         <SafeAreaView style={styles.container}>
 
             {/* En-tête */}
@@ -248,7 +247,10 @@ export default function SongDetailScreen() {
                 showsVerticalScrollIndicator={false}
             >
 
-                {/* Pochette */}
+                {/* ============================= */}
+                {/* POCHETTE */}
+                {/* ============================= */}
+
                 {song.image ? (
 
                     <Image
@@ -273,7 +275,10 @@ export default function SongDetailScreen() {
 
                 )}
 
-                {/* Titre, artiste et favoris */}
+                {/* ============================= */}
+                {/* TITRE, ARTISTE ET FAVORIS */}
+                {/* ============================= */}
+
                 <View style={styles.songHeader}>
 
                     <View style={styles.songTextContainer}>
@@ -295,7 +300,10 @@ export default function SongDetailScreen() {
 
                 </View>
 
-                {/* Indicateur de lecture */}
+                {/* ============================= */}
+                {/* INDICATEUR DE LECTURE */}
+                {/* ============================= */}
+
                 {isCurrentSong && (
 
                     <View style={styles.playingIndicator}>
@@ -322,7 +330,10 @@ export default function SongDetailScreen() {
 
                 )}
 
-                {/* Lecture ou pause */}
+                {/* ============================= */}
+                {/* LECTURE OU PAUSE */}
+                {/* ============================= */}
+
                 <Pressable
                     style={({ pressed }) => [
                         styles.primaryButton,
@@ -401,7 +412,10 @@ export default function SongDetailScreen() {
 
                 </Pressable>
 
-                {/* Informations détaillées */}
+                {/* ============================= */}
+                {/* INFORMATIONS DÉTAILLÉES */}
+                {/* ============================= */}
+
                 <Text style={styles.sectionTitle}>
                     Informations
                 </Text>
@@ -441,7 +455,10 @@ export default function SongDetailScreen() {
 
             </ScrollView>
 
-            {/* Fenêtre de sélection des playlists */}
+            {/* ============================= */}
+            {/* MODAL DE SÉLECTION PLAYLIST */}
+            {/* ============================= */}
+
             <SelectPlaylistModal
                 visible={selectPlaylistVisible}
                 song={song}
@@ -452,8 +469,14 @@ export default function SongDetailScreen() {
             />
 
         </SafeAreaView>
+
     );
+
 }
+
+// ==========================================
+// STYLES DYNAMIQUES
+// ==========================================
 
 const createStyles = (colors) =>
     StyleSheet.create({
@@ -463,6 +486,7 @@ const createStyles = (colors) =>
             backgroundColor: colors.background,
         },
 
+        // En-tête
         header: {
             flexDirection: 'row',
             alignItems: 'center',
@@ -632,29 +656,6 @@ const createStyles = (colors) =>
             fontWeight: '600',
             maxWidth: '50%',
             textAlign: 'right',
-        },
-
-        // Chanson introuvable
-        notFoundContainer: {
-            flex: 1,
-            alignItems: 'center',
-            justifyContent: 'center',
-            padding: 30,
-            gap: 20,
-        },
-
-        emptyTitle: {
-            color: colors.text,
-            fontSize: 23,
-            fontWeight: 'bold',
-            textAlign: 'center',
-        },
-
-        emptyText: {
-            color: colors.textSecondary,
-            fontSize: 15,
-            textAlign: 'center',
-            lineHeight: 22,
         },
 
     });

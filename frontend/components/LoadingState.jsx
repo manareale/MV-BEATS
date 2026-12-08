@@ -10,8 +10,8 @@ import {
 import Animated, {
     useSharedValue,
     useAnimatedStyle,
-    withTiming,
     withRepeat,
+    withTiming,
     cancelAnimation,
     Easing,
 } from 'react-native-reanimated';
@@ -19,26 +19,34 @@ import Animated, {
 import { useTheme } from '../contexts/ThemeContext';
 
 export default function LoadingState({
+
     count = 5,
+
     message = 'Chargement des chansons...',
+
+    fullScreen = false,
+
 }) {
 
-    // Récupérer le thème actif
+    // Thème actif
     const { colors } = useTheme();
 
     const styles = createStyles(colors);
 
-    // Valeur initiale de l'opacité
+    // Valeur animée de l'opacité
     const opacity = useSharedValue(0.4);
 
-    // Démarrer l'animation au montage
+    // Démarrer l'animation
     useEffect(() => {
 
         opacity.value = withRepeat(
 
             withTiming(1, {
+
                 duration: 1000,
+
                 easing: Easing.inOut(Easing.ease),
+
             }),
 
             -1,
@@ -47,100 +55,102 @@ export default function LoadingState({
 
         );
 
-        // Arrêter l'animation au démontage
+        // Arrêter l'animation lorsque
+        // le composant est démonté
         return () => {
+
             cancelAnimation(opacity);
+
         };
 
     }, [opacity]);
 
-    // Style animé partagé
-    const animatedStyle = useAnimatedStyle(() => {
+    // Style animé
+    const animatedStyle = useAnimatedStyle(() => ({
 
-        return {
-            opacity: opacity.value,
-        };
+        opacity: opacity.value,
 
-    });
+    }));
+
+    // Éviter un nombre de lignes invalide
+    const skeletonCount = Number.isFinite(count)
+        ? Math.max(0, Math.floor(count))
+        : 5;
 
     return (
 
         <View
-            style={styles.container}
-            accessibilityLabel={message}
+            style={[
+                styles.container,
+
+                fullScreen &&
+                    styles.fullScreenContainer,
+            ]}
+            accessible={true}
             accessibilityRole="progressbar"
-            accessibilityState={{ busy: true }}
+            accessibilityLabel={
+                message || 'Chargement en cours'
+            }
+            accessibilityState={{
+                busy: true,
+            }}
         >
 
-            {/* Générer les lignes de chargement */}
-            {Array.from({ length: count }).map((_, index) => (
+            <Animated.View
+                style={[
+                    styles.skeletonList,
+                    animatedStyle,
+                ]}
+            >
 
-                <View
-                    key={index}
-                    style={styles.songContainer}
-                >
+                {Array.from({
+                    length: skeletonCount,
+                }).map((_, index) => (
 
-                    {/* Pochette temporaire */}
-                    <Animated.View
-                        style={[
-                            styles.image,
-                            animatedStyle,
-                        ]}
-                    />
+                    <View
+                        key={`skeleton-${index}`}
+                        style={styles.skeletonRow}
+                    >
 
-                    {/* Informations temporaires */}
-                    <View style={styles.textContainer}>
+                        {/* Image de la chanson */}
+                        <View style={styles.image} />
 
-                        {/* Titre */}
-                        <Animated.View
-                            style={[
-                                styles.title,
-                                animatedStyle,
-                            ]}
-                        />
+                        {/* Informations de la chanson */}
+                        <View style={styles.textContainer}>
 
-                        {/* Artiste */}
-                        <Animated.View
-                            style={[
-                                styles.artist,
-                                animatedStyle,
-                            ]}
-                        />
+                            {/* Titre */}
+                            <View style={styles.titleLine} />
 
-                        {/* Durée */}
-                        <Animated.View
-                            style={[
-                                styles.duration,
-                                animatedStyle,
-                            ]}
-                        />
+                            {/* Artiste */}
+                            <View style={styles.artistLine} />
+
+                            {/* Durée */}
+                            <View style={styles.durationLine} />
+
+                        </View>
+
+                        {/* Bouton favori */}
+                        <View style={styles.favoriteCircle} />
+
+                        {/* Bouton lecture */}
+                        <View style={styles.playCircle} />
 
                     </View>
 
-                    {/* Bouton favoris temporaire */}
-                    <Animated.View
-                        style={[
-                            styles.favorite,
-                            animatedStyle,
-                        ]}
-                    />
+                ))}
 
-                    {/* Bouton lecture temporaire */}
-                    <Animated.View
-                        style={[
-                            styles.playButton,
-                            animatedStyle,
-                        ]}
-                    />
-
-                </View>
-
-            ))}
+            </Animated.View>
 
             {/* Message de chargement */}
-            <Text style={styles.message}>
-                {message}
-            </Text>
+            {message ? (
+
+                <Text style={styles.message}>
+
+                    {message}
+
+                </Text>
+
+            ) : null}
 
         </View>
 
@@ -148,75 +158,96 @@ export default function LoadingState({
 
 }
 
-const createStyles = (colors) => StyleSheet.create({
+// ==========================================
+// STYLES DYNAMIQUES
+// ==========================================
 
-    container: {
-        width: '100%',
-    },
+const createStyles = (colors) =>
 
-    songContainer: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        backgroundColor: colors.surface,
-        borderRadius: 12,
-        padding: 10,
-        marginBottom: 10,
-        gap: 12,
-    },
+    StyleSheet.create({
 
-    image: {
-        width: 55,
-        height: 55,
-        borderRadius: 8,
-        backgroundColor: colors.border,
-    },
+        container: {
+            width: '100%',
+            paddingVertical: 10,
+        },
 
-    textContainer: {
-        flex: 1,
-        gap: 7,
-    },
+        fullScreenContainer: {
+            flex: 1,
+            backgroundColor: colors.background,
+            justifyContent: 'center',
+            paddingHorizontal: 20,
+        },
 
-    title: {
-        width: '80%',
-        height: 14,
-        borderRadius: 5,
-        backgroundColor: colors.border,
-    },
+        skeletonList: {
+            gap: 10,
+        },
 
-    artist: {
-        width: '55%',
-        height: 11,
-        borderRadius: 5,
-        backgroundColor: colors.border,
-    },
+        skeletonRow: {
+            flexDirection: 'row',
+            alignItems: 'center',
+            backgroundColor: colors.surface,
+            borderRadius: 12,
+            padding: 12,
+            gap: 12,
+        },
 
-    duration: {
-        width: '25%',
-        height: 9,
-        borderRadius: 5,
-        backgroundColor: colors.border,
-    },
+        // Image
+        image: {
+            width: 55,
+            height: 55,
+            borderRadius: 8,
+            backgroundColor: colors.border,
+        },
 
-    favorite: {
-        width: 22,
-        height: 22,
-        borderRadius: 11,
-        backgroundColor: colors.border,
-    },
+        // Informations
+        textContainer: {
+            flex: 1,
+            gap: 8,
+        },
 
-    playButton: {
-        width: 34,
-        height: 34,
-        borderRadius: 17,
-        backgroundColor: colors.border,
-    },
+        titleLine: {
+            width: '80%',
+            height: 14,
+            borderRadius: 5,
+            backgroundColor: colors.border,
+        },
 
-    message: {
-        color: colors.textSecondary,
-        fontSize: 13,
-        textAlign: 'center',
-        marginTop: 10,
-        marginBottom: 15,
-    },
+        artistLine: {
+            width: '55%',
+            height: 11,
+            borderRadius: 5,
+            backgroundColor: colors.border,
+        },
 
-});
+        durationLine: {
+            width: '25%',
+            height: 9,
+            borderRadius: 5,
+            backgroundColor: colors.border,
+        },
+
+        // Favoris
+        favoriteCircle: {
+            width: 24,
+            height: 24,
+            borderRadius: 12,
+            backgroundColor: colors.border,
+        },
+
+        // Lecture
+        playCircle: {
+            width: 32,
+            height: 32,
+            borderRadius: 16,
+            backgroundColor: colors.border,
+        },
+
+        // Message
+        message: {
+            color: colors.textSecondary,
+            fontSize: 13,
+            textAlign: 'center',
+            marginTop: 20,
+        },
+
+    });

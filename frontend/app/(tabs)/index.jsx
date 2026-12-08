@@ -12,81 +12,83 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 
+// Contextes
 import { useTheme } from '../../contexts/ThemeContext';
 import { useAuth } from '../../contexts/AuthContext';
 import { usePlayer } from '../../contexts/PlayerContext';
 import { useLibrary } from '../../contexts/LibraryContext';
 
+// Composants réutilisables
 import SongCard from '../../components/SongCard';
 import ArtistCard from '../../components/ArtistCard';
 import PlaylistCard from '../../components/PlaylistCard';
 import SectionHeader from '../../components/SectionHeader';
+import EmptyState from '../../components/EmptyState';
 
-import { songs, artists } from '../../data/mockData';
+// Données temporaires
+import {
+    songs,
+    artists,
+} from '../../data/mockData';
 
 export default function HomeScreen() {
 
     const router = useRouter();
+
+    // Thème actif
     const { colors } = useTheme();
+
+    // Profil actif
     const { profile } = useAuth();
+
+    // Lecteur musical
     const { playOrToggle } = usePlayer();
 
+    // Bibliothèque musicale
     const {
-        playlists,
         favoriteSongs,
         totalPlaylists,
         totalFavorites,
+        totalSongsInPlaylists,
+        recentPlaylists,
+        recentAdditions,
     } = useLibrary();
 
     const styles = createStyles(colors);
 
-    // Nombre total de chansons dans les playlists
-    const totalSongsInPlaylists = playlists.reduce(
-        (total, playlist) =>
-            total + playlist.songIds.length,
-        0
-    );
-
-    // Trier les playlists par dernière modification
-    const recentPlaylists = [...playlists].sort((a, b) => {
-
-        const dateA = new Date(
-            a.updatedAt || a.createdAt || 0
-        ).getTime();
-
-        const dateB = new Date(
-            b.updatedAt || b.createdAt || 0
-        ).getTime();
-
-        return dateB - dateA;
-
-    });
+    // ==========================================
+    // STATISTIQUES
+    // ==========================================
 
     const stats = [
         {
-            id: 1,
+            id: 'playlists',
             label: 'Playlists',
             value: totalPlaylists,
             icon: 'list-outline',
             route: '/playlists',
         },
         {
-            id: 2,
+            id: 'favorites',
             label: 'Favoris',
             value: totalFavorites,
             icon: 'heart-outline',
             route: '/favoris',
         },
         {
-            id: 3,
+            id: 'songs',
             label: 'Chansons',
             value: totalSongsInPlaylists,
             icon: 'musical-notes-outline',
-            route: '/playlists',
+            route: '/statistiques',
         },
     ];
 
-    // Navigation vers Détail chanson
+    // ==========================================
+    // NAVIGATION
+    // ==========================================
+
+    // Ouvrir les détails d'une chanson
     const handleSongPress = (song) => {
 
         router.push({
@@ -98,12 +100,14 @@ export default function HomeScreen() {
 
     };
 
-    // Lecture ou pause
+    // Lancer ou mettre en pause une chanson
     const handlePlaySong = (song) => {
+
         playOrToggle(song);
+
     };
 
-    // Navigation vers Détail playlist
+    // Ouvrir une playlist
     const handlePlaylistPress = (playlist) => {
 
         router.push({
@@ -115,11 +119,59 @@ export default function HomeScreen() {
 
     };
 
+    // Afficher les informations d'un artiste
     const handleArtistPress = (artist) => {
-        Alert.alert('Artiste', artist.name);
+
+        Alert.alert(
+            'Artiste',
+            artist.name
+        );
+
     };
 
+    // ==========================================
+    // FORMATAGE DES DATES
+    // ==========================================
+
+    const formatDate = (dateString) => {
+
+        if (!dateString) {
+            return '';
+        }
+
+        const date = new Date(dateString);
+
+        if (Number.isNaN(date.getTime())) {
+            return 'Date inconnue';
+        }
+
+        const formattedDate = date.toLocaleDateString(
+            'fr-CA',
+            {
+                day: 'numeric',
+                month: 'short',
+                year: 'numeric',
+            }
+        );
+
+        const formattedTime = date.toLocaleTimeString(
+            'fr-CA',
+            {
+                hour: '2-digit',
+                minute: '2-digit',
+            }
+        );
+
+        return `${formattedDate} à ${formattedTime}`;
+
+    };
+
+    // ==========================================
+    // AFFICHAGE
+    // ==========================================
+
     return (
+
         <SafeAreaView
             style={styles.container}
             edges={['top', 'left', 'right']}
@@ -130,38 +182,65 @@ export default function HomeScreen() {
                 showsVerticalScrollIndicator={false}
             >
 
-                {/* En-tête */}
+                {/* ============================= */}
+                {/* EN-TÊTE */}
+                {/* ============================= */}
+
                 <View style={styles.header}>
 
-                    <Text style={styles.logo}>
-                        MV Beats
-                    </Text>
+                    <View style={styles.logoContainer}>
+
+                        <Ionicons
+                            name="musical-notes"
+                            size={30}
+                            color={colors.primary}
+                        />
+
+                        <Text style={styles.logo}>
+                            MV Beats
+                        </Text>
+
+                    </View>
 
                     <Pressable
                         style={styles.profileButton}
-                        onPress={() => router.navigate('/profil')}
+                        onPress={() =>
+                            router.navigate('/profil')
+                        }
                         accessibilityRole="button"
                         accessibilityLabel="Ouvrir mon profil"
                     >
+
                         <Ionicons
-                            name="person-outline"
-                            size={22}
-                            color={colors.primary}
+                            name="person-circle-outline"
+                            size={36}
+                            color={colors.text}
                         />
+
                     </Pressable>
 
                 </View>
 
-                {/* Bienvenue */}
-                <Text style={styles.title}>
-                    Bonjour, {profile?.name || 'Utilisateur'}
-                </Text>
+                {/* ============================= */}
+                {/* MESSAGE DE BIENVENUE */}
+                {/* ============================= */}
 
-                <Text style={styles.subtitle}>
-                    Retrouvez votre univers musical.
-                </Text>
+                <View style={styles.welcomeContainer}>
 
-                {/* Statistiques */}
+                    <Text style={styles.welcomeTitle}>
+                        Bonjour, {profile?.name || 'Utilisateur'}
+                    </Text>
+
+                    <Text style={styles.welcomeSubtitle}>
+                        Retrouvez votre univers musical.
+                    </Text>
+
+                </View>
+
+                {/* ============================= */}
+                {/* STATISTIQUES RAPIDES */}
+                {/* ============================= */}
+
                 <View style={styles.statsContainer}>
 
                     {stats.map((stat) => (
@@ -170,18 +249,22 @@ export default function HomeScreen() {
                             key={stat.id}
                             style={({ pressed }) => [
                                 styles.statCard,
-                                { opacity: pressed ? 0.7 : 1 },
+                                {
+                                    opacity: pressed ? 0.7 : 1,
+                                },
                             ]}
-                            onPress={() => router.push(stat.route)}
+                            onPress={() =>
+                                router.push(stat.route)
+                            }
                             accessibilityRole="button"
                             accessibilityLabel={
-                                `${stat.label}, ${stat.value}`
+                                `${stat.label} : ${stat.value}`
                             }
                         >
 
                             <Ionicons
                                 name={stat.icon}
-                                size={24}
+                                size={26}
                                 color={colors.primary}
                             />
 
@@ -200,148 +283,289 @@ export default function HomeScreen() {
                 </View>
 
                 <Text style={styles.statsDescription}>
-                    Chansons : total des titres dans vos playlists.
+
+                    Le nombre de chansons correspond au total
+                    des chansons présentes dans vos playlists.
+
                 </Text>
 
-                {/* Playlists */}
+                {/* Accès aux statistiques détaillées */}
+                <Pressable
+                    style={styles.statisticsButton}
+                    onPress={() =>
+                        router.push('/statistiques')
+                    }
+                    accessibilityRole="button"
+                    accessibilityLabel="Voir mes statistiques"
+                >
+
+                    <Ionicons
+                        name="stats-chart-outline"
+                        size={23}
+                        color={colors.primary}
+                    />
+
+                    <Text style={styles.statisticsButtonText}>
+                        Voir mes statistiques
+                    </Text>
+
+                    <Ionicons
+                        name="chevron-forward"
+                        size={20}
+                        color={colors.textSecondary}
+                    />
+
+                </Pressable>
+
+                {/* ============================= */}
+                {/* PLAYLISTS RÉCENTES */}
+                {/* ============================= */}
+
                 <View style={styles.section}>
 
                     <SectionHeader
-                        title="Mes playlists"
-                        onSeeAll={() => router.push('/playlists')}
+                        title="Playlists récentes"
+                        onSeeAll={() =>
+                            router.push('/playlists')
+                        }
                     />
+
+                    <Text style={styles.sectionDescription}>
+                        Vos playlists les plus récemment modifiées.
+                    </Text>
 
                     {recentPlaylists.length > 0 ? (
 
                         <ScrollView
                             horizontal
                             showsHorizontalScrollIndicator={false}
+                            contentContainerStyle={
+                                styles.horizontalList
+                            }
                         >
 
-                            {recentPlaylists.slice(0, 5).map(
-                                (playlist) => (
+                            {recentPlaylists
+                                .slice(0, 5)
+                                .map((playlist) => (
 
                                     <PlaylistCard
                                         key={playlist.id}
                                         playlist={playlist}
-                                        onPress={handlePlaylistPress}
+                                        onPress={() =>
+                                            handlePlaylistPress(
+                                                playlist
+                                            )
+                                        }
                                     />
 
-                                )
-                            )}
+                                ))}
 
                         </ScrollView>
 
                     ) : (
 
-                        <View style={styles.emptyCard}>
-
-                            <Ionicons
-                                name="musical-notes-outline"
-                                size={40}
-                                color={colors.textSecondary}
-                            />
-
-                            <Text style={styles.emptyTitle}>
-                                Aucune playlist
-                            </Text>
-
-                            <Text style={styles.emptyText}>
-                                Créez votre première playlist
-                                pour organiser votre musique.
-                            </Text>
-
-                            <Pressable
-                                style={styles.emptyButton}
-                                onPress={() =>
-                                    router.push('/creer-playlist')
-                                }
-                            >
-
-                                <Ionicons
-                                    name="add"
-                                    size={20}
-                                    color={colors.primary}
-                                />
-
-                                <Text style={styles.emptyButtonText}>
-                                    Créer une playlist
-                                </Text>
-
-                            </Pressable>
-
-                        </View>
+                        // État vide des playlists
+                        <EmptyState
+                            icon="list-outline"
+                            title="Aucune playlist"
+                            message="Créez votre première playlist."
+                            buttonText="Créer une playlist"
+                            onPress={() =>
+                                router.push('/creer-playlist')
+                            }
+                        />
 
                     )}
 
                 </View>
 
-                {/* Favoris */}
+                {/* ============================= */}
+                {/* AJOUTS RÉCENTS */}
+                {/* ============================= */}
+
+                <View style={styles.section}>
+
+                    <SectionHeader title="Ajouts récents" />
+
+                    <Text style={styles.sectionDescription}>
+
+                        Les dernières chansons ajoutées à vos
+                        favoris et à vos playlists.
+
+                    </Text>
+
+                    {recentAdditions.length > 0 ? (
+
+                        recentAdditions
+                            .slice(0, 5)
+                            .map((addition) => (
+
+                                <View
+                                    key={addition.id}
+                                    style={styles.additionCard}
+                                >
+
+                                    <SongCard
+                                        song={addition.song}
+                                        onPress={handleSongPress}
+                                        onPlay={handlePlaySong}
+                                    />
+
+                                    <View style={styles.additionFooter}>
+
+                                        {/* Destination de l'ajout */}
+                                        <Pressable
+                                            style={
+                                                styles.additionTypeContainer
+                                            }
+                                            onPress={() => {
+
+                                                if (
+                                                    addition.type ===
+                                                    'favorite'
+                                                ) {
+
+                                                    router.push('/favoris');
+
+                                                } else {
+
+                                                    router.push({
+                                                        pathname:
+                                                            '/playlist/[id]',
+
+                                                        params: {
+                                                            id: String(
+                                                                addition.playlistId
+                                                            ),
+                                                        },
+                                                    });
+
+                                                }
+
+                                            }}
+                                            accessibilityRole="button"
+                                            accessibilityLabel={
+                                                addition.label
+                                            }
+                                        >
+
+                                            <Ionicons
+                                                name={
+                                                    addition.type ===
+                                                    'favorite'
+                                                        ? 'heart'
+                                                        : 'list-outline'
+                                                }
+                                                size={16}
+                                                color={colors.primary}
+                                            />
+
+                                            <Text
+                                                style={styles.additionLabel}
+                                                numberOfLines={1}
+                                            >
+                                                {addition.label}
+                                            </Text>
+
+                                            <Ionicons
+                                                name="chevron-forward"
+                                                size={14}
+                                                color={colors.primary}
+                                            />
+
+                                        </Pressable>
+
+                                        {/* Date de l'ajout */}
+                                        <View style={styles.dateContainer}>
+
+                                            <Ionicons
+                                                name="time-outline"
+                                                size={14}
+                                                color={colors.textSecondary}
+                                            />
+
+                                            <Text style={styles.dateText}>
+
+                                                {formatDate(
+                                                    addition.addedAt
+                                                )}
+
+                                            </Text>
+
+                                        </View>
+
+                                    </View>
+
+                                </View>
+
+                            ))
+
+                    ) : (
+
+                        // État vide des ajouts récents
+                        <EmptyState
+                            icon="time-outline"
+                            title="Aucun ajout récent"
+                            message="Ajoutez des chansons à vos favoris ou à une playlist pour les retrouver ici."
+                            buttonText="Explorer les chansons"
+                            onPress={() =>
+                                router.navigate('/explorer')
+                            }
+                        />
+
+                    )}
+
+                </View>
+
+                {/* ============================= */}
+                {/* MES FAVORIS */}
+                {/* ============================= */}
+
                 <View style={styles.section}>
 
                     <SectionHeader
                         title="Mes favoris"
-                        onSeeAll={() => router.push('/favoris')}
+                        onSeeAll={() =>
+                            router.push('/favoris')
+                        }
                     />
 
                     {favoriteSongs.length > 0 ? (
 
-                        favoriteSongs.slice(0, 3).map((song) => (
+                        favoriteSongs
+                            .slice(0, 3)
+                            .map((song) => (
 
-                            <SongCard
-                                key={song.id}
-                                song={song}
-                                onPress={handleSongPress}
-                                onPlay={handlePlaySong}
-                            />
+                                <SongCard
+                                    key={song.id}
+                                    song={song}
+                                    onPress={handleSongPress}
+                                    onPlay={handlePlaySong}
+                                />
 
-                        ))
+                            ))
 
                     ) : (
 
-                        <View style={styles.emptyCard}>
-
-                            <Ionicons
-                                name="heart-outline"
-                                size={40}
-                                color={colors.textSecondary}
-                            />
-
-                            <Text style={styles.emptyTitle}>
-                                Aucun favori
-                            </Text>
-
-                            <Text style={styles.emptyText}>
-                                Ajoutez vos chansons préférées
-                                à votre bibliothèque.
-                            </Text>
-
-                            <Pressable
-                                style={styles.emptyButton}
-                                onPress={() =>
-                                    router.navigate('/explorer')
-                                }
-                            >
-
-                                <Ionicons
-                                    name="search-outline"
-                                    size={20}
-                                    color={colors.primary}
-                                />
-
-                                <Text style={styles.emptyButtonText}>
-                                    Explorer la musique
-                                </Text>
-
-                            </Pressable>
-
-                        </View>
+                        // État vide des favoris
+                        <EmptyState
+                            icon="heart-outline"
+                            title="Aucun favori"
+                            message="Retrouvez ici vos chansons préférées."
+                            buttonText="Découvrir des chansons"
+                            onPress={() =>
+                                router.navigate('/explorer')
+                            }
+                        />
 
                     )}
 
                 </View>
 
-                {/* Sélection musicale */}
+                {/* ============================= */}
+                {/* SÉLECTION MUSICALE */}
+                {/* ============================= */}
+
                 <View style={styles.section}>
 
                     <SectionHeader
@@ -364,7 +588,10 @@ export default function HomeScreen() {
 
                 </View>
 
-                {/* Artistes */}
+                {/* ============================= */}
+                {/* ARTISTES POPULAIRES */}
+                {/* ============================= */}
+
                 <View style={styles.section}>
 
                     <SectionHeader title="Artistes populaires" />
@@ -372,6 +599,9 @@ export default function HomeScreen() {
                     <ScrollView
                         horizontal
                         showsHorizontalScrollIndicator={false}
+                        contentContainerStyle={
+                            styles.horizontalList
+                        }
                     >
 
                         {artists.map((artist) => (
@@ -379,7 +609,9 @@ export default function HomeScreen() {
                             <ArtistCard
                                 key={artist.id}
                                 artist={artist}
-                                onPress={handleArtistPress}
+                                onPress={() =>
+                                    handleArtistPress(artist)
+                                }
                             />
 
                         ))}
@@ -391,10 +623,17 @@ export default function HomeScreen() {
             </ScrollView>
 
         </SafeAreaView>
+
     );
+
 }
 
+// ==========================================
+// STYLES DYNAMIQUES
+// ==========================================
+
 const createStyles = (colors) =>
+
     StyleSheet.create({
 
         container: {
@@ -407,51 +646,63 @@ const createStyles = (colors) =>
             paddingBottom: 30,
         },
 
+        // En-tête
         header: {
             flexDirection: 'row',
-            justifyContent: 'space-between',
             alignItems: 'center',
+            justifyContent: 'space-between',
             marginBottom: 25,
+        },
+
+        logoContainer: {
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 8,
         },
 
         logo: {
             color: colors.primary,
-            fontSize: 28,
+            fontSize: 27,
             fontWeight: 'bold',
         },
 
         profileButton: {
             width: 44,
             height: 44,
-            borderRadius: 22,
-            backgroundColor: colors.surface,
             alignItems: 'center',
             justifyContent: 'center',
         },
 
-        title: {
+        // Bienvenue
+        welcomeContainer: {
+            marginBottom: 25,
+        },
+
+        welcomeTitle: {
             color: colors.text,
-            fontSize: 24,
+            fontSize: 27,
             fontWeight: 'bold',
         },
 
-        subtitle: {
+        welcomeSubtitle: {
             color: colors.textSecondary,
-            fontSize: 15,
+            fontSize: 14,
             marginTop: 8,
         },
 
+        // Statistiques
         statsContainer: {
             flexDirection: 'row',
             gap: 10,
-            marginTop: 25,
         },
 
         statCard: {
             flex: 1,
             backgroundColor: colors.surface,
-            borderRadius: 12,
-            paddingVertical: 15,
+            borderRadius: 14,
+            borderWidth: 1,
+            borderColor: colors.border,
+            paddingVertical: 18,
             paddingHorizontal: 5,
             alignItems: 'center',
             justifyContent: 'center',
@@ -460,7 +711,7 @@ const createStyles = (colors) =>
 
         statValue: {
             color: colors.text,
-            fontSize: 25,
+            fontSize: 26,
             fontWeight: 'bold',
         },
 
@@ -473,53 +724,83 @@ const createStyles = (colors) =>
         statsDescription: {
             color: colors.textSecondary,
             fontSize: 11,
+            lineHeight: 17,
             marginTop: 10,
-            textAlign: 'center',
         },
 
-        section: {
+        statisticsButton: {
+            flexDirection: 'row',
+            alignItems: 'center',
+            backgroundColor: colors.surface,
+            borderRadius: 12,
+            padding: 15,
+            gap: 12,
             marginTop: 15,
         },
 
-        emptyCard: {
-            backgroundColor: colors.surface,
-            borderRadius: 15,
-            padding: 25,
-            alignItems: 'center',
-            justifyContent: 'center',
-            gap: 10,
-        },
-
-        emptyTitle: {
+        statisticsButtonText: {
+            flex: 1,
             color: colors.text,
-            fontSize: 17,
+            fontSize: 15,
             fontWeight: '600',
         },
 
-        emptyText: {
-            color: colors.textSecondary,
-            fontSize: 14,
-            textAlign: 'center',
-            lineHeight: 20,
+        // Sections
+        section: {
+            marginTop: 30,
         },
 
-        emptyButton: {
+        sectionDescription: {
+            color: colors.textSecondary,
+            fontSize: 13,
+            lineHeight: 20,
+            marginBottom: 15,
+        },
+
+        horizontalList: {
+            gap: 12,
+            paddingRight: 10,
+        },
+
+        // Ajouts récents
+        additionCard: {
+            backgroundColor: colors.surface,
+            borderRadius: 12,
+            marginBottom: 12,
+            overflow: 'hidden',
+        },
+
+        additionFooter: {
+            borderTopWidth: 1,
+            borderTopColor: colors.border,
+            paddingHorizontal: 12,
+            paddingVertical: 10,
+            gap: 7,
+        },
+
+        additionTypeContainer: {
             flexDirection: 'row',
             alignItems: 'center',
-            justifyContent: 'center',
-            borderWidth: 1,
-            borderColor: colors.primary,
-            borderRadius: 25,
-            paddingHorizontal: 18,
-            paddingVertical: 12,
-            marginTop: 8,
-            gap: 8,
+            gap: 6,
+            minHeight: 30,
         },
 
-        emptyButtonText: {
+        additionLabel: {
+            flex: 1,
             color: colors.primary,
-            fontSize: 14,
+            fontSize: 12,
             fontWeight: '600',
+        },
+
+        dateContainer: {
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 6,
+        },
+
+        dateText: {
+            color: colors.textSecondary,
+            fontSize: 11,
         },
 
     });

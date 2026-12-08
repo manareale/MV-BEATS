@@ -14,14 +14,18 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 
+// Contextes
 import { useTheme } from '../../contexts/ThemeContext';
 import { usePlayer } from '../../contexts/PlayerContext';
 
+// Composants réutilisables
 import SongCard from '../../components/SongCard';
 import ArtistCard from '../../components/ArtistCard';
 import CategoryChip from '../../components/CategoryChip';
 import SectionHeader from '../../components/SectionHeader';
+import EmptyState from '../../components/EmptyState';
 
+// Données temporaires
 import {
     songs,
     artists,
@@ -37,14 +41,19 @@ export default function ExplorerScreen() {
 
     const styles = createStyles(colors);
 
+    // États de recherche et de filtrage
     const [searchQuery, setSearchQuery] = useState('');
+
     const [selectedCategory, setSelectedCategory] =
         useState(null);
 
     const normalizedQuery =
         searchQuery.trim().toLowerCase();
 
-    // Filtrer les chansons
+    // ==========================================
+    // FILTRAGE DES CHANSONS
+    // ==========================================
+
     const filteredSongs = songs.filter((song) => {
 
         const matchesSearch =
@@ -66,6 +75,10 @@ export default function ExplorerScreen() {
     const activeCategory = categories.find(
         (category) => category.id === selectedCategory
     );
+
+    // ==========================================
+    // GESTION DES ACTIONS
+    // ==========================================
 
     // Sélectionner une catégorie
     const handleCategoryPress = (category) => {
@@ -108,8 +121,14 @@ export default function ExplorerScreen() {
 
     // Lecture ou pause
     const handlePlaySong = (song) => {
+
         playOrToggle(song);
+
     };
+
+    // ==========================================
+    // AFFICHAGE
+    // ==========================================
 
     return (
 
@@ -133,7 +152,10 @@ export default function ExplorerScreen() {
                     Découvrez votre prochaine chanson préférée.
                 </Text>
 
-                {/* Barre de recherche */}
+                {/* ============================= */}
+                {/* BARRE DE RECHERCHE */}
+                {/* ============================= */}
+
                 <View style={styles.searchContainer}>
 
                     <Ionicons
@@ -174,7 +196,10 @@ export default function ExplorerScreen() {
 
                 </View>
 
-                {/* Catégorie active */}
+                {/* ============================= */}
+                {/* CATÉGORIE ACTIVE */}
+                {/* ============================= */}
+
                 {activeCategory && (
 
                     <View style={styles.activeFilter}>
@@ -201,11 +226,15 @@ export default function ExplorerScreen() {
 
                 )}
 
-                {/* Catégories et artistes */}
+                {/* ============================= */}
+                {/* CATÉGORIES ET ARTISTES */}
+                {/* ============================= */}
+
                 {!isFiltering && (
 
                     <>
 
+                        {/* Catégories musicales */}
                         <View style={styles.section}>
 
                             <SectionHeader title="Catégories" />
@@ -226,6 +255,7 @@ export default function ExplorerScreen() {
 
                         </View>
 
+                        {/* Artistes populaires */}
                         <View style={styles.section}>
 
                             <SectionHeader title="Artistes populaires" />
@@ -253,7 +283,10 @@ export default function ExplorerScreen() {
 
                 )}
 
-                {/* Liste des chansons */}
+                {/* ============================= */}
+                {/* LISTE DES CHANSONS */}
+                {/* ============================= */}
+
                 <View style={styles.section}>
 
                     <SectionHeader
@@ -264,11 +297,12 @@ export default function ExplorerScreen() {
                         }
                     />
 
+                    {/* Nombre de résultats */}
                     <Text style={styles.resultCount}>
 
                         {filteredSongs.length}{' '}
 
-                        {filteredSongs.length === 1
+                        {filteredSongs.length <= 1
                             ? 'chanson'
                             : 'chansons'}
 
@@ -276,6 +310,7 @@ export default function ExplorerScreen() {
 
                     {filteredSongs.length > 0 ? (
 
+                        // Affichage des chansons trouvées
                         filteredSongs.map((song) => (
 
                             <SongCard
@@ -289,36 +324,34 @@ export default function ExplorerScreen() {
 
                     ) : (
 
-                        <View style={styles.emptyContainer}>
-
-                            <Ionicons
-                                name="search-outline"
-                                size={65}
-                                color={colors.textSecondary}
-                            />
-
-                            <Text style={styles.emptyTitle}>
-                                Aucun résultat
-                            </Text>
-
-                            <Text style={styles.emptyText}>
-                                Essayez une autre recherche
-                                ou retirez les filtres.
-                            </Text>
-
-                            <Pressable
-                                style={styles.resetButton}
-                                onPress={resetFilters}
-                                accessibilityRole="button"
-                            >
-
-                                <Text style={styles.resetButtonText}>
-                                    Réinitialiser les filtres
-                                </Text>
-
-                            </Pressable>
-
-                        </View>
+                        // Composant réutilisable pour l'état vide
+                        <EmptyState
+                            icon={
+                                isFiltering
+                                    ? 'search-outline'
+                                    : 'musical-notes-outline'
+                            }
+                            title={
+                                isFiltering
+                                    ? 'Aucun résultat'
+                                    : 'Aucune chanson'
+                            }
+                            message={
+                                isFiltering
+                                    ? 'Essayez une autre recherche ou retirez les filtres.'
+                                    : 'Aucune chanson disponible pour le moment.'
+                            }
+                            buttonText={
+                                isFiltering
+                                    ? 'Réinitialiser les filtres'
+                                    : null
+                            }
+                            onPress={
+                                isFiltering
+                                    ? resetFilters
+                                    : null
+                            }
+                        />
 
                     )}
 
@@ -331,6 +364,10 @@ export default function ExplorerScreen() {
     );
 
 }
+
+// ==========================================
+// STYLES DYNAMIQUES
+// ==========================================
 
 const createStyles = (colors) =>
     StyleSheet.create({
@@ -345,6 +382,7 @@ const createStyles = (colors) =>
             paddingBottom: 30,
         },
 
+        // En-tête
         title: {
             color: colors.text,
             fontSize: 28,
@@ -358,6 +396,7 @@ const createStyles = (colors) =>
             marginBottom: 20,
         },
 
+        // Barre de recherche
         searchContainer: {
             flexDirection: 'row',
             alignItems: 'center',
@@ -381,6 +420,7 @@ const createStyles = (colors) =>
             padding: 5,
         },
 
+        // Filtre actif
         activeFilter: {
             flexDirection: 'row',
             alignItems: 'center',
@@ -400,10 +440,12 @@ const createStyles = (colors) =>
             fontWeight: '600',
         },
 
+        // Sections
         section: {
             marginTop: 25,
         },
 
+        // Catégories
         categoriesContainer: {
             flexDirection: 'row',
             flexWrap: 'wrap',
@@ -411,46 +453,11 @@ const createStyles = (colors) =>
             rowGap: 12,
         },
 
+        // Nombre de résultats
         resultCount: {
             color: colors.textSecondary,
             fontSize: 13,
             marginBottom: 12,
-        },
-
-        emptyContainer: {
-            alignItems: 'center',
-            justifyContent: 'center',
-            paddingVertical: 40,
-            paddingHorizontal: 20,
-            gap: 15,
-        },
-
-        emptyTitle: {
-            color: colors.text,
-            fontSize: 22,
-            fontWeight: 'bold',
-        },
-
-        emptyText: {
-            color: colors.textSecondary,
-            fontSize: 15,
-            textAlign: 'center',
-            lineHeight: 22,
-        },
-
-        resetButton: {
-            borderWidth: 1,
-            borderColor: colors.primary,
-            borderRadius: 25,
-            paddingHorizontal: 20,
-            paddingVertical: 12,
-            marginTop: 5,
-        },
-
-        resetButtonText: {
-            color: colors.primary,
-            fontSize: 15,
-            fontWeight: '600',
         },
 
     });

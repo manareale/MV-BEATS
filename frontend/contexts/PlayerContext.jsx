@@ -8,61 +8,101 @@ import {
 
 import { songs } from '../data/mockData';
 
+import { useHistory } from './HistoryContext';
+
 // Création du contexte
 const PlayerContext = createContext(null);
 
 export function PlayerProvider({ children }) {
 
-    // Chanson actuellement sélectionnée
+    // Accès à l'historique
+    const { addToHistory } = useHistory();
+
+    // États du lecteur
     const [currentSong, setCurrentSong] = useState(null);
 
-    // État de lecture
     const [isPlaying, setIsPlaying] = useState(false);
 
-    // Progression en secondes
     const [position, setPosition] = useState(0);
 
-    // Sélectionner et lire une chanson
+    // Lancer une chanson
     const playSong = (song) => {
+
+        if (!song) {
+            return;
+        }
+
         setCurrentSong(song);
+
         setPosition(0);
+
         setIsPlaying(true);
+
+        // Ajouter la chanson à l'historique
+        addToHistory(song.id);
+
     };
 
     // Mettre en pause
     const pause = () => {
+
         setIsPlaying(false);
+
     };
 
     // Reprendre la lecture
     const resume = () => {
+
         if (currentSong) {
+
+            // Relancer la chanson si elle est terminée
+            if (position >= currentSong.duration) {
+
+                playSong(currentSong);
+
+                return;
+
+            }
+
             setIsPlaying(true);
+
         }
+
     };
 
     // Alterner entre lecture et pause
     const togglePlay = () => {
-        if (currentSong) {
-            setIsPlaying((previous) => !previous);
+
+        if (!currentSong) {
+            return;
         }
+
+        // Recommencer une chanson terminée
+        if (position >= currentSong.duration) {
+
+            playSong(currentSong);
+
+            return;
+
+        }
+
+        setIsPlaying((previous) => !previous);
+
     };
-    // Lire une nouvelle chanson ou contrôler
-    // la chanson actuellement sélectionnée
+
+    // Lancer une chanson ou alterner lecture/pause
     const playOrToggle = (song) => {
 
         if (!song) {
             return;
         }
 
-        // Si la chanson est déjà sélectionnée
         if (currentSong?.id === song.id) {
 
             togglePlay();
 
         } else {
 
-            // Sinon, démarrer une nouvelle chanson
             playSong(song);
 
         }
@@ -84,6 +124,7 @@ export function PlayerProvider({ children }) {
             (currentIndex + 1) % songs.length;
 
         playSong(songs[nextIndex]);
+
     };
 
     // Chanson précédente
@@ -98,35 +139,47 @@ export function PlayerProvider({ children }) {
         );
 
         const previousIndex =
-            (currentIndex - 1 + songs.length) %
-            songs.length;
+            (currentIndex - 1 + songs.length)
+            % songs.length;
 
         playSong(songs[previousIndex]);
+
     };
 
     // Modifier la position de lecture
     const seekTo = (seconds) => {
 
-        if (!currentSong || !Number.isFinite(seconds)) {
+        if (
+            !currentSong ||
+            !Number.isFinite(seconds)
+        ) {
             return;
         }
 
         const newPosition = Math.max(
             0,
-            Math.min(seconds, currentSong.duration)
+            Math.min(
+                seconds,
+                currentSong.duration
+            )
         );
 
         setPosition(newPosition);
+
     };
 
     // Arrêter complètement le lecteur
     const stop = () => {
+
         setIsPlaying(false);
+
         setPosition(0);
+
         setCurrentSong(null);
+
     };
 
-    // Simulation de la progression
+    // Simulation de la progression musicale
     useEffect(() => {
 
         if (!isPlaying || !currentSong) {
@@ -136,12 +189,16 @@ export function PlayerProvider({ children }) {
         const interval = setInterval(() => {
 
             setPosition((previous) =>
-                Math.min(previous + 1, currentSong.duration)
+
+                Math.min(
+                    previous + 1,
+                    currentSong.duration
+                )
+
             );
 
         }, 1000);
 
-        // Nettoyage du timer
         return () => clearInterval(interval);
 
     }, [isPlaying, currentSong]);
@@ -154,19 +211,24 @@ export function PlayerProvider({ children }) {
             isPlaying &&
             position >= currentSong.duration
         ) {
+
             setIsPlaying(false);
+
         }
 
     }, [position, currentSong, isPlaying]);
 
-    // Durée totale
+    // Durée de la chanson
     const duration = currentSong?.duration ?? 0;
 
     // Progression entre 0 et 1
     const progress =
-        duration > 0 ? position / duration : 0;
+        duration > 0
+            ? position / duration
+            : 0;
 
     return (
+
         <PlayerContext.Provider
             value={{
                 currentSong,
@@ -175,19 +237,23 @@ export function PlayerProvider({ children }) {
                 duration,
                 progress,
                 playSong,
+                playOrToggle,
                 pause,
                 resume,
                 togglePlay,
-                playOrToggle,
                 nextSong,
                 previousSong,
                 seekTo,
                 stop,
             }}
         >
+
             {children}
+
         </PlayerContext.Provider>
+
     );
+
 }
 
 // Hook personnalisé
@@ -196,10 +262,13 @@ export function usePlayer() {
     const context = useContext(PlayerContext);
 
     if (!context) {
+
         throw new Error(
             'usePlayer doit être utilisé dans PlayerProvider'
         );
+
     }
 
     return context;
+
 }

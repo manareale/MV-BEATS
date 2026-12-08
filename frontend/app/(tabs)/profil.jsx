@@ -16,6 +16,7 @@ import { useRouter } from 'expo-router';
 import { useTheme } from '../../contexts/ThemeContext';
 import { useAuth } from '../../contexts/AuthContext';
 import { useLibrary } from '../../contexts/LibraryContext';
+import { useHistory } from '../../contexts/HistoryContext';
 
 // Thèmes disponibles
 import { themes } from '../../constants/themes';
@@ -43,6 +44,11 @@ export default function ProfileScreen() {
         totalPlaylists,
     } = useLibrary();
 
+    // Statistiques de l'historique
+    const {
+        totalListens,
+    } = useHistory();
+
     const styles = createStyles(colors);
 
     // Sections du profil
@@ -65,14 +71,14 @@ export default function ProfileScreen() {
             id: 'history',
             titre: "Historique d'écoute",
             icone: 'time-outline',
-            route: null,
-            count: null,
+            route: '/historique',
+            count: totalListens,
         },
         {
             id: 'statistics',
             titre: 'Mes statistiques',
             icone: 'stats-chart-outline',
-            route: null,
+            route: '/statistiques',
             count: null,
         },
         {
