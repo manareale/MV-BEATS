@@ -1,4 +1,3 @@
-
 import {
     View,
     Text,
@@ -24,6 +23,9 @@ import SectionHeader from '../../components/SectionHeader';
 
 import { songs, artists } from '../../data/mockData';
 
+const safeSongs = Array.isArray(songs) ? songs : [];
+const safeArtists = Array.isArray(artists) ? artists : [];
+
 export default function HomeScreen() {
 
     const router = useRouter();
@@ -38,24 +40,27 @@ export default function HomeScreen() {
         totalFavorites,
     } = useLibrary();
 
+    const safePlaylists = Array.isArray(playlists) ? playlists : [];
+    const safeFavoriteSongs = Array.isArray(favoriteSongs) ? favoriteSongs : [];
+
     const styles = createStyles(colors);
 
     // Nombre total de chansons dans les playlists
-    const totalSongsInPlaylists = playlists.reduce(
+    const totalSongsInPlaylists = safePlaylists.reduce(
         (total, playlist) =>
-            total + playlist.songIds.length,
+            total + (Array.isArray(playlist?.songIds) ? playlist.songIds.length : 0),
         0
     );
 
     // Trier les playlists par dernière modification
-    const recentPlaylists = [...playlists].sort((a, b) => {
+    const recentPlaylists = [...safePlaylists].sort((a, b) => {
 
         const dateA = new Date(
-            a.updatedAt || a.createdAt || 0
+            a?.updatedAt || a?.createdAt || 0
         ).getTime();
 
         const dateB = new Date(
-            b.updatedAt || b.createdAt || 0
+            b?.updatedAt || b?.createdAt || 0
         ).getTime();
 
         return dateB - dateA;
@@ -66,14 +71,14 @@ export default function HomeScreen() {
         {
             id: 1,
             label: 'Playlists',
-            value: totalPlaylists,
+            value: totalPlaylists ?? safePlaylists.length,
             icon: 'list-outline',
             route: '/playlists',
         },
         {
             id: 2,
             label: 'Favoris',
-            value: totalFavorites,
+            value: totalFavorites ?? safeFavoriteSongs.length,
             icon: 'heart-outline',
             route: '/favoris',
         },
@@ -284,9 +289,9 @@ export default function HomeScreen() {
                         onSeeAll={() => router.push('/favoris')}
                     />
 
-                    {favoriteSongs.length > 0 ? (
+                    {safeFavoriteSongs.length > 0 ? (
 
-                        favoriteSongs.slice(0, 3).map((song) => (
+                        safeFavoriteSongs.slice(0, 3).map((song) => (
 
                             <SongCard
                                 key={song.id}
@@ -351,7 +356,7 @@ export default function HomeScreen() {
                         }
                     />
 
-                    {songs.slice(0, 5).map((song) => (
+                    {safeSongs.slice(0, 5).map((song) => (
 
                         <SongCard
                             key={song.id}
@@ -374,7 +379,7 @@ export default function HomeScreen() {
                         showsHorizontalScrollIndicator={false}
                     >
 
-                        {artists.map((artist) => (
+                        {safeArtists.map((artist) => (
 
                             <ArtistCard
                                 key={artist.id}

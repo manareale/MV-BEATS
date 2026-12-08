@@ -18,15 +18,26 @@ import { useTheme } from '../../contexts/ThemeContext';
 import { usePlayer } from '../../contexts/PlayerContext';
 
 import SongCard from '../../components/SongCard';
-import ArtistCard from '../../components/ArtistCard';
 import CategoryChip from '../../components/CategoryChip';
 import SectionHeader from '../../components/SectionHeader';
 
-import {
-    artists,
-    categories,
-} from '../../data/mockData';
 import { fetchSongs } from '../../services/songs.api';
+
+const CATEGORIES = [
+    { id: 'hiphop', slug: 'hiphop', name: 'Hip-Hop', color: '#BA5D07' },
+    { id: 'pop', slug: 'pop', name: 'Pop', color: '#E13300' },
+    { id: 'rock', slug: 'rock', name: 'Rock', color: '#8D67AB' },
+    { id: 'jazz', slug: 'jazz', name: 'Jazz', color: '#B49BC8' },
+    { id: 'electronic', slug: 'electronic', name: 'Électronique', color: '#477D95' },
+    { id: 'ambient', slug: 'ambient', name: 'Ambient', color: '#148A08' },
+    { id: 'classical', slug: 'classical', name: 'Classique', color: '#1E3264' },
+    { id: 'reggae', slug: 'reggae', name: 'Reggae', color: '#E8115B' },
+];
+
+const getCategoryKey = (category) => {
+    if (!category) return '';
+    return String(category.slug ?? category.id ?? category.name ?? '').toLowerCase();
+};
 
 export default function ExplorerScreen() {
 
@@ -51,35 +62,57 @@ export default function ExplorerScreen() {
             try {
                 setLoading(true);
                 setError(null);
-                const data = await fetchSongs();
-                if (isMounted) setSongs(Array.isArray(data) ? data : []);
+                const data = await fetchSongs({
+                    search: searchQuery,
+                    category: selectedCategory,
+                });
+                if (isMounted) {
+                    setSongs(Array.isArray(data) ? data : []);
+                }
             } catch (err) {
-                if (isMounted) setError(err.message || 'Impossible de charger les chansons.');
+                if (isMounted) {
+                    setError(err?.message || 'Impossible de charger les chansons.');
+                    setSongs([]);
+                }
             } finally {
-                if (isMounted) setLoading(false);
+                if (isMounted) {
+                    setLoading(false);
+                }
             }
         }
 
         loadSongs();
+
         return () => {
             isMounted = false;
         };
-    }, []);
+    }, [searchQuery, selectedCategory]);
 
+    const safeSongs = Array.isArray(songs) ? songs : [];
     const normalizedQuery = searchQuery.trim().toLowerCase();
 
-    // Filtrer les chansons
-    const filteredSongs = songs.filter((song) => {
+    const activeCategory = CATEGORIES.find(
+        (category) => getCategoryKey(category) === selectedCategory
+    );
+
+    const filteredSongs = safeSongs.filter((song) => {
+        if (!song) return false;
+
         const title = (song.title ?? '').toLowerCase();
         const artist = (song.artist ?? '').toLowerCase();
 
         const matchesSearch =
+            normalizedQuery === '' ||
             title.includes(normalizedQuery) ||
             artist.includes(normalizedQuery);
 
+        const songCategory =
+            song.category != null ? String(song.category).toLowerCase() : '';
+
         const matchesCategory =
             selectedCategory === null ||
-            song.categoryId === selectedCategory;
+            songCategory === '' ||
+            songCategory === selectedCategory;
 
         return matchesSearch && matchesCategory;
     });
@@ -88,32 +121,20 @@ export default function ExplorerScreen() {
         normalizedQuery !== '' ||
         selectedCategory !== null;
 
-    const activeCategory = categories.find(
-        (category) => category.id === selectedCategory
-    );
-
-    // Sélectionner une catégorie
     const handleCategoryPress = (category) => {
+        const key = getCategoryKey(category);
+        if (!key) return;
+
         setSelectedCategory((previous) =>
-            previous === category.id
-                ? null
-                : category.id
+            previous === key ? null : key
         );
     };
 
-    // Rechercher les chansons d'un artiste
-    const handleArtistPress = (artist) => {
-        setSearchQuery(artist.name);
-        setSelectedCategory(null);
-    };
-
-    // Réinitialiser les filtres
     const resetFilters = () => {
         setSearchQuery('');
         setSelectedCategory(null);
     };
 
-    // Navigation vers Détail chanson
     const handleSongPress = (song) => {
         router.push({
             pathname: '/chanson/[id]',
@@ -123,7 +144,6 @@ export default function ExplorerScreen() {
         });
     };
 
-    // Lecture ou pause
     const handlePlaySong = (song) => {
         playOrToggle(song);
     };
@@ -203,49 +223,32 @@ export default function ExplorerScreen() {
                     </View>
                 )}
 
-                {/* Catégories et artistes */}
+                {/* Catégories */}
                 {!isFiltering && (
-                    <>
-                        <View style={styles.section}>
-                            <SectionHeader title="Catégories" />
+                    <View style={styles.section}>
+                        <SectionHeader title="Catégories" />
 
-                            <View style={styles.categoriesContainer}>
-                                {categories.map((category) => (
-                                    <CategoryChip
-                                        key={category.id}
-                                        category={category}
-                                        onPress={handleCategoryPress}
-                                    />
-                                ))}
-                            </View>
+                        <View style={styles.categoriesContainer}>
+                            {CATEGORIES.map((category) => (
+                                <CategoryChip
+                                    key={category.id}
+                                    category={category}
+                                    onPress={handleCategoryPress}
+                                />
+                            ))}
                         </View>
-
-                        <View style={styles.section}>
-                            <SectionHeader title="Artistes populaires" />
-
-                            <ScrollView
-                                horizontal
-                                showsHorizontalScrollIndicator={false}
-                            >
-                                {artists.map((artist) => (
-                                    <ArtistCard
-                                        key={artist.id}
-                                        artist={artist}
-                                        onPress={handleArtistPress}
-                                    />
-                                ))}
-                            </ScrollView>
-                        </View>
-                    </>
+                    </View>
                 )}
 
                 {/* Liste des chansons */}
                 <View style={styles.section}>
                     <SectionHeader
                         title={
-                            isFiltering
-                                ? 'Résultats de recherche'
-                                : 'Toutes les chansons'
+                            activeCategory
+                                ? `Catégorie : ${activeCategory.name}`
+                                : isFiltering
+                                    ? 'Résultats de recherche'
+                                    : 'Toutes les chansons'
                         }
                     />
 

@@ -1,10 +1,11 @@
 import pool from '../config/database.js';
 
-export async function listSongs({ search = '', artistId = null } = {}) {
+export async function listSongs({ search = '', artistId = null, category = null } = {}) {
     let sql = `
         SELECT
             s.id,
             s.title,
+            s.category,
             s.duration,
             s.cover_uri AS coverUri,
             s.audio_url AS audioUrl,
@@ -25,6 +26,11 @@ export async function listSongs({ search = '', artistId = null } = {}) {
         params.push(artistId);
     }
 
+    if (category && String(category).trim()) {
+        sql += ' AND LOWER(s.category) = LOWER(?)';
+        params.push(String(category).trim());
+    }
+
     if (search && search.trim()) {
         sql += ' AND (s.title LIKE ? OR a.name LIKE ?)';
         const pattern = `%${search.trim()}%`;
@@ -43,6 +49,7 @@ export async function getSongById(songId) {
         SELECT
             s.id,
             s.title,
+            s.category,
             s.duration,
             s.cover_uri AS coverUri,
             s.audio_url AS audioUrl,

@@ -7,7 +7,7 @@ function signToken(user) {
 }
 
 function publicUser(u) {
-  return { id: u.id, email: u.email, displayName: u.display_name, role: u.role };
+  return { id: u.id, email: u.email, displayName: u.display_name, role: (u.role || 'client').toUpperCase()};
 }
 
 export async function signUp(email, password, displayName) {

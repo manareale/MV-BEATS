@@ -1,123 +1,292 @@
-
 import {
   createContext,
   useContext,
+  useEffect,
   useState,
 } from 'react';
 
-// Données temporaires du prototype
 import {
-  songs,
+  songs as mockSongs,
   playlists as mockPlaylists,
 } from '../data/mockData';
 
-// Contexte d'authentification
 import { useAuth } from './AuthContext';
+import {
+  fetchFavorites,
+  addFavoriteApi,
+  removeFavoriteApi,
+} from '../services/favorites.api';
 
-// Création du contexte
+const safeSongs = Array.isArray(mockSongs) ? mockSongs : [];
+const safePlaylists = Array.isArray(mockPlaylists) ? mockPlaylists : [];
+
 const LibraryContext = createContext(null);
 
-// Création des données initiales d'un profil
-const createInitialLibrary = () => ({
-  favoriteIds: songs
-    .filter((song) => song.isFavorite)
-    .map((song) => song.id),
+const extractCover = (...sources) => {
+  for (const src of sources) {
+    if (!src) continue;
+    const candidate =
+      src.coverUri ??
+      src.cover_uri ??
+      src.cover ??
+      src.coverUrl ??
+      src.cover_url ??
+      src.image ??
+      src.imageUri ??
+      src.image_uri ??
+      src.artwork ??
+      src.artworkUrl ??
+      src.artwork_url ??
+      null;
 
-  playlists: mockPlaylists
-    .filter((playlist) => playlist.id !== 1)
-    .map((playlist) => ({
-      ...playlist,
-      songIds: [...playlist.songIds],
-    })),
-});
+    if (typeof candidate === 'number') {
+      return candidate;
+    }
+    if (typeof candidate === 'string' && candidate.trim().length > 0) {
+      return candidate.trim();
+    }
+  }
+  return null;
+};
 
-// Provider de la bibliothèque
+const createInitialLibrary = () => {
+  const initialFavSongs = safeSongs.filter((song) => song && song.isFavorite);
+
+  return {
+    favoriteIds: initialFavSongs.map((song) => song.id),
+    favoriteItems: initialFavSongs,
+    knownSongsById: {},
+    playlists: safePlaylists
+      .filter((playlist) => playlist && playlist.id !== 1)
+      .map((playlist) => ({
+        ...playlist,
+        songIds: Array.isArray(playlist.songIds)
+          ? [...playlist.songIds]
+          : [],
+      })),
+  };
+};
+
 export function LibraryProvider({ children }) {
+  const { profile, token } = useAuth();
 
-  // Profil actuellement connecté
-  const { profile } = useAuth();
+  const profileId = profile?.id ?? null;
 
-  const profileId = profile?.id;
-
-  // Bibliothèques séparées par profil
   const [libraries, setLibraries] = useState({});
 
-  // Bibliothèque du profil actif
   const library =
-    libraries[profileId] ?? createInitialLibrary();
+    profileId != null
+      ? (libraries[profileId] ?? createInitialLibrary())
+      : createInitialLibrary();
 
-  const { favoriteIds, playlists } = library;
+  const { favoriteIds, favoriteItems, knownSongsById = {}, playlists } = library;
 
-  // Fonction centrale de modification
-  // de la bibliothèque du profil actif
+  const normalizeFavoriteSong = (row, currentItems = [], currentKnown = {}) => {
+    const songId = row?.songId ?? row?.song_id ?? row?.id;
+    if (songId == null) return null;
+
+    const key = String(songId);
+    const existingItem = currentItems.find(
+      (item) => item && String(item.id) === key
+    );
+    const knownMatch = currentKnown[key];
+    const mockMatch = safeSongs.find(
+      (s) => s && String(s.id) === key
+    );
+    const apiSong =
+      (row?.song && typeof row.song === 'object' ? row.song : null) ||
+      (row?.track && typeof row.track === 'object' ? row.track : null) ||
+      {};
+
+    const cover = extractCover(
+      apiSong,
+      row,
+      existingItem,
+      knownMatch,
+      mockMatch
+    );
+
+    return {
+      ...(mockMatch ?? {}),
+      ...(knownMatch ?? {}),
+      ...(existingItem ?? {}),
+      ...(apiSong ?? {}),
+      id: songId,
+      title:
+        apiSong.title ??
+        row?.title ??
+        existingItem?.title ??
+        knownMatch?.title ??
+        mockMatch?.title ??
+        'Titre inconnu',
+      artist:
+        apiSong.artist ??
+        apiSong.artistName ??
+        apiSong.artist_name ??
+        row?.artist ??
+        row?.artistName ??
+        row?.artist_name ??
+        existingItem?.artist ??
+        knownMatch?.artist ??
+        mockMatch?.artist ??
+        'Artiste inconnu',
+      cover,
+      coverUri: cover,
+      image: cover,
+    };
+  };
+
   const updateLibrary = (updater) => {
-
-    if (profileId == null) {
-      return;
-    }
+    const targetKey = profileId ?? 'default';
 
     setLibraries((previous) => {
-
       const currentLibrary =
-        previous[profileId] ?? createInitialLibrary();
+        previous[targetKey] ?? createInitialLibrary();
 
       return {
         ...previous,
-        [profileId]: updater(currentLibrary),
+        [targetKey]: updater(currentLibrary),
       };
-
     });
-
   };
 
-  // =====================================
-  // GESTION DES FAVORIS
-  // =====================================
+  // Synchronisation initiale avec l'API si un token et un profil sont disponibles
+  useEffect(() => {
+    let isMounted = true;
+
+    async function syncFromApi() {
+      if (!token || profileId == null) return;
+
+      try {
+        const rows = await fetchFavorites({ token, profileId });
+        if (!isMounted || !Array.isArray(rows)) return;
+
+        const activeRows = rows.filter(
+          (row) => !(row?.isDeleted ?? row?.is_deleted)
+        );
+        const ids = activeRows
+          .map((row) => row?.songId ?? row?.song_id ?? row?.id)
+          .filter((id) => id != null);
+
+        updateLibrary((current) => {
+          const mergedItems = activeRows
+            .map((row) =>
+              normalizeFavoriteSong(
+                row,
+                current.favoriteItems,
+                current.knownSongsById
+              )
+            )
+            .filter(Boolean);
+
+          const nextKnown = { ...(current.knownSongsById ?? {}) };
+          for (const item of mergedItems) {
+            if (item?.id != null) {
+              nextKnown[String(item.id)] = item;
+            }
+          }
+
+          return {
+            ...current,
+            favoriteIds: ids,
+            favoriteItems: mergedItems,
+            knownSongsById: nextKnown,
+          };
+        });
+      } catch {
+        // Garde l'état local en cas d'indisponibilité réseau
+      }
+    }
+
+    syncFromApi();
+
+    return () => {
+      isMounted = false;
+    };
+  }, [token, profileId]);
 
   // Vérifier si une chanson est favorite
   const isFavorite = (songId) => {
-    return favoriteIds.includes(songId);
+    if (songId == null) return false;
+    return favoriteIds.some((id) => String(id) === String(songId));
   };
 
-  // Ajouter ou retirer une chanson
-  const toggleFavorite = (songId) => {
+  // Ajouter ou retirer une chanson des favoris
+  const toggleFavorite = async (songOrId) => {
+    const isObject = songOrId && typeof songOrId === 'object';
+    const songId = isObject ? songOrId.id : songOrId;
 
-    // Vérifier que la chanson existe
-    if (!songs.some((song) => song.id === songId)) {
-      return;
-    }
+    if (songId == null) return;
+
+    const alreadyFavorite = isFavorite(songId);
 
     updateLibrary((current) => {
+      const nextKnown = { ...(current.knownSongsById ?? {}) };
+      if (isObject && songId != null) {
+        const prevKnown = nextKnown[String(songId)] ?? {};
+        const mergedCover = extractCover(songOrId, prevKnown);
+        nextKnown[String(songId)] = {
+          ...prevKnown,
+          ...songOrId,
+          ...(mergedCover != null
+            ? { cover: mergedCover, coverUri: mergedCover, image: mergedCover }
+            : {}),
+        };
+      }
 
-      const alreadyFavorite =
-        current.favoriteIds.includes(songId);
+      const exists = current.favoriteIds.some(
+        (id) => String(id) === String(songId)
+      );
+
+      if (exists) {
+        return {
+          ...current,
+          knownSongsById: nextKnown,
+          favoriteIds: current.favoriteIds.filter(
+            (id) => String(id) !== String(songId)
+          ),
+          favoriteItems: current.favoriteItems.filter(
+            (item) => String(item?.id) !== String(songId)
+          ),
+        };
+      }
+
+      const normalizedSong = normalizeFavoriteSong(
+        isObject ? songOrId : { id: songId },
+        current.favoriteItems,
+        nextKnown
+      );
 
       return {
         ...current,
-
-        favoriteIds: alreadyFavorite
-          ? current.favoriteIds.filter(
-              (id) => id !== songId
-            )
-          : [...current.favoriteIds, songId],
+        knownSongsById: nextKnown,
+        favoriteIds: [...current.favoriteIds, songId],
+        favoriteItems: normalizedSong
+          ? [...current.favoriteItems, normalizedSong]
+          : current.favoriteItems,
       };
-
     });
 
+    if (token && profileId != null) {
+      try {
+        if (alreadyFavorite) {
+          await removeFavoriteApi({ songId, token, profileId });
+        } else {
+          await addFavoriteApi({ songId, token, profileId });
+        }
+      } catch {
+        // L'état local reste disponible même hors ligne
+      }
+    }
   };
 
-  // Récupérer les chansons favorites
-  const favoriteSongs = songs.filter((song) =>
-    favoriteIds.includes(song.id)
-  );
+  const favoriteSongs = favoriteItems;
 
   // =====================================
   // GESTION DES PLAYLISTS
   // =====================================
 
-  // Créer une nouvelle playlist
   const createPlaylist = (name, description = '') => {
-
     const cleanName = name.trim();
 
     if (profileId == null) {
@@ -134,7 +303,6 @@ export function LibraryProvider({ children }) {
       };
     }
 
-    // Identifiant temporaire pour le prototype
     const newPlaylist = {
       id: Date.now(),
       name: cleanName,
@@ -148,49 +316,31 @@ export function LibraryProvider({ children }) {
 
     updateLibrary((current) => ({
       ...current,
-      playlists: [
-        newPlaylist,
-        ...current.playlists,
-      ],
+      playlists: [newPlaylist, ...current.playlists],
     }));
 
     return {
       success: true,
       playlist: newPlaylist,
     };
-
   };
 
-  // Supprimer une playlist
   const deletePlaylist = (playlistId) => {
-
     updateLibrary((current) => ({
       ...current,
-
       playlists: current.playlists.filter(
         (playlist) => playlist.id !== playlistId
       ),
     }));
-
   };
 
-  // Récupérer une playlist par son identifiant
   const getPlaylistById = (playlistId) => {
-
     return playlists.find(
-      (playlist) =>
-        String(playlist.id) === String(playlistId)
+      (playlist) => String(playlist.id) === String(playlistId)
     );
-
   };
 
-  // Modifier une playlist
-  const updatePlaylist = (
-    playlistId,
-    name,
-    description = ''
-  ) => {
-
+  const updatePlaylist = (playlistId, name, description = '') => {
     const cleanName = name.trim();
 
     if (!cleanName) {
@@ -209,7 +359,6 @@ export function LibraryProvider({ children }) {
 
     updateLibrary((current) => ({
       ...current,
-
       playlists: current.playlists.map((playlist) =>
         String(playlist.id) === String(playlistId)
           ? {
@@ -223,141 +372,85 @@ export function LibraryProvider({ children }) {
     }));
 
     return { success: true };
-
   };
 
   // =====================================
   // CHANSONS DANS LES PLAYLISTS
   // =====================================
 
-  // Ajouter une chanson à une playlist
   const addSongToPlaylist = (playlistId, songId) => {
-
-    // Vérifier que la chanson existe
-    if (!songs.some((song) => song.id === songId)) {
-      return;
-    }
-
     updateLibrary((current) => ({
       ...current,
-
       playlists: current.playlists.map((playlist) => {
-
-        if (
-          String(playlist.id) !== String(playlistId)
-        ) {
+        if (String(playlist.id) !== String(playlistId)) {
           return playlist;
         }
 
-        // Empêcher les doublons
         if (playlist.songIds.includes(songId)) {
           return playlist;
         }
 
         return {
           ...playlist,
-
-          songIds: [
-            ...playlist.songIds,
-            songId,
-          ],
-
+          songIds: [...playlist.songIds, songId],
           updatedAt: new Date().toISOString(),
         };
-
       }),
     }));
-
   };
 
-  // Retirer une chanson d'une playlist
-  const removeSongFromPlaylist = (
-    playlistId,
-    songId
-  ) => {
-
+  const removeSongFromPlaylist = (playlistId, songId) => {
     updateLibrary((current) => ({
       ...current,
-
       playlists: current.playlists.map((playlist) =>
         String(playlist.id) === String(playlistId)
           ? {
               ...playlist,
-
-              songIds: playlist.songIds.filter(
-                (id) => id !== songId
-              ),
-
+              songIds: playlist.songIds.filter((id) => id !== songId),
               updatedAt: new Date().toISOString(),
             }
           : playlist
       ),
     }));
-
   };
 
-  // Récupérer les chansons d'une playlist
   const getPlaylistSongs = (playlistId) => {
-
     const playlist = getPlaylistById(playlistId);
+    if (!playlist) return [];
 
-    if (!playlist) {
-      return [];
-    }
-
-    return playlist.songIds
-      .map((songId) =>
-        songs.find((song) => song.id === songId)
+    return (playlist.songIds || [])
+      .map(
+        (songId) =>
+          favoriteItems.find((s) => s && s.id === songId) ||
+          safeSongs.find((s) => s && s.id === songId)
       )
       .filter(Boolean);
-
   };
 
-  // Vérifier si une chanson appartient
-  // à une playlist
   const isSongInPlaylist = (playlistId, songId) => {
-
     const playlist = getPlaylistById(playlistId);
-
-    return playlist?.songIds.includes(songId) ?? false;
-
+    return playlist?.songIds?.includes(songId) ?? false;
   };
-
-  // =====================================
-  // STATISTIQUES
-  // =====================================
 
   const totalFavorites = favoriteIds.length;
-
   const totalPlaylists = playlists.length;
-
-  // =====================================
-  // DONNÉES PARTAGÉES
-  // =====================================
 
   return (
     <LibraryContext.Provider
       value={{
-        // Favoris
         favoriteIds,
         favoriteSongs,
         isFavorite,
         toggleFavorite,
-
-        // Playlists
         playlists,
         createPlaylist,
         deletePlaylist,
         updatePlaylist,
         getPlaylistById,
-
-        // Chansons des playlists
         addSongToPlaylist,
         removeSongFromPlaylist,
         getPlaylistSongs,
         isSongInPlaylist,
-
-        // Statistiques
         totalFavorites,
         totalPlaylists,
       }}
@@ -367,9 +460,7 @@ export function LibraryProvider({ children }) {
   );
 }
 
-// Hook personnalisé
 export function useLibrary() {
-
   const context = useContext(LibraryContext);
 
   if (!context) {
@@ -379,5 +470,4 @@ export function useLibrary() {
   }
 
   return context;
-
 }
