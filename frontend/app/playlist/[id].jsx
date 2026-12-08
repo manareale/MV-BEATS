@@ -88,77 +88,88 @@ export default function PlaylistDetailScreen() {
     };
 
     // Enregistrer les modifications
-    const handleSave = () => {
 
-        setError('');
+// Enregistrer les modifications de la playlist.
+    const handleSave = async () => {
+    setError('');
 
-        const cleanName = name.trim();
-        const cleanDescription = description.trim();
+    const cleanName = name.trim();
+    const cleanDescription = description.trim();
 
-        if (!cleanName) {
-            setError('Le nom de la playlist est obligatoire.');
-            return;
-        }
+    if (!cleanName) {
+        setError('Le nom de la playlist est obligatoire.');
+        return;
+    }
 
-        if (cleanName.length > 50) {
-            setError('Le nom ne doit pas dépasser 50 caractères.');
-            return;
-        }
+    if (cleanName.length > 50) {
+        setError('Le nom ne doit pas dépasser 50 caractères.');
+        return;
+    }
 
-        if (cleanDescription.length > 200) {
-            setError(
-                'La description ne doit pas dépasser 200 caractères.'
-            );
-            return;
-        }
-
-        const result = updatePlaylist(
-            playlist.id,
-            cleanName,
-            cleanDescription
+    if (cleanDescription.length > 200) {
+        setError(
+        'La description ne doit pas dépasser 200 caractères.'
         );
+        return;
+    }
 
-        if (!result.success) {
+    const result = await updatePlaylist(
+        playlist.id,
+        cleanName,
+        cleanDescription
+    );
 
-            setError(
-                result.message ||
-                'Impossible de modifier la playlist.'
-            );
+    if (!result.success) {
+        setError(
+        result.message ||
+        'Impossible de modifier la playlist.'
+        );
+        return;
+    }
 
-            return;
-
-        }
-
-        setEditVisible(false);
-
+    // Fermer la fenetre uniquement apres sauvegarde.
+    setEditVisible(false);
     };
+
 
     // Supprimer la playlist
+
+// Supprimer une playlist avec confirmation.
     const handleDelete = () => {
+    Alert.alert(
+        'Supprimer la playlist',
+        `Voulez-vous vraiment supprimer "${playlist.name}" ?`,
+        [
+        {
+            text: 'Annuler',
+            style: 'cancel',
+        },
+        {
+            text: 'Supprimer',
+            style: 'destructive',
+            onPress: async () => {
+            const result = await deletePlaylist(
+                playlist.id
+            );
 
-        Alert.alert(
-            'Supprimer la playlist',
-            `Voulez-vous vraiment supprimer "${playlist.name}" ?`,
-            [
-                {
-                    text: 'Annuler',
-                    style: 'cancel',
-                },
-                {
-                    text: 'Supprimer',
-                    style: 'destructive',
-                    onPress: () => {
+            if (!result.success) {
+                Alert.alert(
+                'Erreur',
+                result.message ||
+                'Impossible de supprimer la playlist.'
+                );
+                return;
+            }
 
-                        deletePlaylist(playlist.id);
-                        handleBack();
-
-                    },
-                },
-            ],
-            { cancelable: true }
-        );
-
+            // Retourner seulement apres suppression.
+            handleBack();
+            },
+        },
+        ],
+        { cancelable: true }
+    );
     };
+
 
     // Retirer une chanson
     const handleRemoveSong = (song) => {
@@ -174,14 +185,21 @@ export default function PlaylistDetailScreen() {
                 {
                     text: 'Retirer',
                     style: 'destructive',
-                    onPress: () => {
 
-                        removeSongFromPlaylist(
-                            playlist.id,
-                            song.id
+                    onPress: async () => {
+                    const result = await removeSongFromPlaylist(
+                        playlist.id,
+                        song.id
+                    );
+
+                    if (!result.success) {
+                        Alert.alert(
+                        'Erreur',
+                        result.message || 'Impossible de retirer la chanson.'
                         );
-
+                    }
                     },
+
                 },
             ],
             { cancelable: true }

@@ -283,7 +283,7 @@ export function LibraryProvider({ children }) {
   const favoriteSongs = favoriteItems;
 
   // =====================================
-  // GESTION DES PLAYLISTS
+  // PLAYLISTS
   // =====================================
 
   const createPlaylist = (name, description = '') => {
@@ -299,7 +299,7 @@ export function LibraryProvider({ children }) {
     if (!cleanName) {
       return {
         success: false,
-        message: 'Le nom de la playlist est obligatoire.',
+        message: 'Le nom est obligatoire.',
       };
     }
 
@@ -342,6 +342,7 @@ export function LibraryProvider({ children }) {
 
   const updatePlaylist = (playlistId, name, description = '') => {
     const cleanName = name.trim();
+    const cleanDescription = description.trim();
 
     if (!cleanName) {
       return {
@@ -350,7 +351,10 @@ export function LibraryProvider({ children }) {
       };
     }
 
-    if (profileId == null || !getPlaylistById(playlistId)) {
+    if (
+      profileId == null ||
+      !getPlaylistById(playlistId)
+    ) {
       return {
         success: false,
         message: 'Playlist introuvable.',
@@ -465,10 +469,9 @@ export function useLibrary() {
 
   if (!context) {
     throw new Error(
-      'useLibrary doit être utilisé dans LibraryProvider'
+      'useLibrary doit etre utilise dans LibraryProvider'
     );
   }
 
   return context;
 }
-//Meow,Meow,Meow
