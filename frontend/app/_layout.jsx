@@ -112,6 +112,15 @@ function RootNavigator() {
                             animation: 'slide_from_right',
                         }}
                     />
+
+                    {/* Page Paramètres */}
+                    <Stack.Screen
+                        name="parametres"
+                        options={{
+                            animation: 'slide_from_right',
+                        }}
+                    />
+
                 </Stack.Protected>
 
                 {/* Administration : compte ADMIN uniquement */}
