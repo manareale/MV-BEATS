@@ -1,4 +1,3 @@
-
 import {
     View,
     Text,
@@ -22,7 +21,6 @@ import { useHistory } from '../../contexts/HistoryContext';
 import { themes } from '../../constants/themes';
 
 export default function ProfileScreen() {
-
     const router = useRouter();
 
     // Gestion du thème
@@ -32,11 +30,18 @@ export default function ProfileScreen() {
         changeTheme,
     } = useTheme();
 
-    // Informations du profil actif
+    // Informations du compte et du profil actif
     const {
+        user,
         profile,
         logout,
+        isAuthenticated,
     } = useAuth();
+
+    // Vérifier le rôle du compte authentifié
+    const isAdmin =
+        isAuthenticated &&
+        String(user?.role ?? '').toUpperCase() === 'ADMIN';
 
     // Statistiques de la bibliothèque
     const {
@@ -45,9 +50,7 @@ export default function ProfileScreen() {
     } = useLibrary();
 
     // Statistiques de l'historique
-    const {
-        totalListens,
-    } = useHistory();
+    const { totalListens } = useHistory();
 
     const styles = createStyles(colors);
 
@@ -108,26 +111,32 @@ export default function ProfileScreen() {
 
     // Navigation vers une section
     const handleSectionPress = (section) => {
-
         if (section.route) {
-
             router.push(section.route);
-
             return;
-
         }
 
-        // Sections pas encore implémentées
         Alert.alert(
             section.titre,
             'Cette fonctionnalité sera bientôt disponible.'
         );
+    };
 
+    // Accès à l'administration
+    const handleAdminPress = () => {
+        if (!isAdmin) {
+            Alert.alert(
+                'Accès refusé',
+                "Vous ne disposez pas des permissions nécessaires."
+            );
+            return;
+        }
+
+        router.push('/admin');
     };
 
     // Déconnexion avec confirmation
     const handleLogout = () => {
-
         Alert.alert(
             'Déconnexion',
             'Voulez-vous vraiment vous déconnecter ?',
@@ -146,7 +155,6 @@ export default function ProfileScreen() {
                 cancelable: true,
             }
         );
-
     };
 
     return (
@@ -154,12 +162,10 @@ export default function ProfileScreen() {
             style={styles.container}
             edges={['top', 'left', 'right']}
         >
-
             <ScrollView
                 contentContainerStyle={styles.content}
                 showsVerticalScrollIndicator={false}
             >
-
                 {/* Titre de la page */}
                 <Text style={styles.pageTitle}>
                     Profil
@@ -167,19 +173,16 @@ export default function ProfileScreen() {
 
                 {/* Informations du profil */}
                 <View style={styles.profileContainer}>
-
                     <View style={styles.avatar}>
-
                         <Ionicons
                             name={
-                                profile?.role === 'admin'
+                                isAdmin
                                     ? 'shield-checkmark-outline'
                                     : 'person-outline'
                             }
                             size={45}
                             color={colors.primary}
                         />
-
                     </View>
 
                     <Text style={styles.profileName}>
@@ -187,13 +190,10 @@ export default function ProfileScreen() {
                     </Text>
 
                     <Text style={styles.profileSubtitle}>
-
-                        {profile?.role === 'admin'
+                        {isAdmin
                             ? 'Administrateur'
                             : 'Mon univers musical'}
-
                     </Text>
-
                 </View>
 
                 {/* Bibliothèque */}
@@ -202,17 +202,13 @@ export default function ProfileScreen() {
                 </Text>
 
                 <View style={styles.sectionsContainer}>
-
                     {sections.map((section) => (
-
                         <Pressable
                             key={section.id}
                             style={({ pressed }) => [
                                 styles.sectionRow,
                                 {
-                                    opacity: pressed
-                                        ? 0.7
-                                        : 1,
+                                    opacity: pressed ? 0.7 : 1,
                                 },
                             ]}
                             onPress={() =>
@@ -225,16 +221,13 @@ export default function ProfileScreen() {
                                     : section.titre
                             }
                         >
-
                             {/* Icône */}
                             <View style={styles.sectionIcon}>
-
                                 <Ionicons
                                     name={section.icone}
                                     size={24}
                                     color={colors.primary}
                                 />
-
                             </View>
 
                             {/* Nom de la section */}
@@ -244,15 +237,11 @@ export default function ProfileScreen() {
 
                             {/* Compteur dynamique */}
                             {section.count !== null && (
-
                                 <View style={styles.countContainer}>
-
                                     <Text style={styles.countText}>
                                         {section.count}
                                     </Text>
-
                                 </View>
-
                             )}
 
                             {/* Indicateur de navigation */}
@@ -261,12 +250,54 @@ export default function ProfileScreen() {
                                 size={20}
                                 color={colors.textSecondary}
                             />
-
                         </Pressable>
-
                     ))}
-
                 </View>
+
+                {/* ADMINISTRATION : réservée au compte ADMIN */}
+                {isAdmin && (
+                    <View style={styles.adminSection}>
+                        <Text style={styles.sectionTitle}>
+                            Administration
+                        </Text>
+
+                        <Pressable
+                            style={({ pressed }) => [
+                                styles.adminCard,
+                                {
+                                    opacity: pressed ? 0.7 : 1,
+                                },
+                            ]}
+                            onPress={handleAdminPress}
+                            accessibilityRole="button"
+                            accessibilityLabel="Ouvrir l'administration"
+                        >
+                            <View style={styles.adminIcon}>
+                                <Ionicons
+                                    name="shield-checkmark-outline"
+                                    size={28}
+                                    color={colors.primary}
+                                />
+                            </View>
+
+                            <View style={styles.adminContent}>
+                                <Text style={styles.adminTitle}>
+                                    Espace administrateur
+                                </Text>
+
+                                <Text style={styles.adminDescription}>
+                                    Gérer la plateforme MV Beats
+                                </Text>
+                            </View>
+
+                            <Ionicons
+                                name="chevron-forward"
+                                size={22}
+                                color={colors.primary}
+                            />
+                        </Pressable>
+                    </View>
+                )}
 
                 {/* Apparence */}
                 <Text style={styles.sectionTitle}>
@@ -278,9 +309,7 @@ export default function ProfileScreen() {
                 </Text>
 
                 <View style={styles.themesContainer}>
-
                     {themeOptions.map((option) => {
-
                         const isActive =
                             themeName === option.id;
 
@@ -303,7 +332,6 @@ export default function ProfileScreen() {
                                     selected: isActive,
                                 }}
                             >
-
                                 <Ionicons
                                     name={option.icone}
                                     size={28}
@@ -321,27 +349,20 @@ export default function ProfileScreen() {
                                             styles.activeThemeName,
                                     ]}
                                 >
-
                                     {themes[option.id].name}
-
                                 </Text>
 
                                 {isActive && (
-
                                     <Ionicons
                                         name="checkmark-circle"
                                         size={18}
                                         color={colors.primary}
                                         style={styles.themeCheck}
                                     />
-
                                 )}
-
                             </Pressable>
                         );
-
                     })}
-
                 </View>
 
                 {/* Déconnexion */}
@@ -351,7 +372,6 @@ export default function ProfileScreen() {
                     accessibilityRole="button"
                     accessibilityLabel="Se déconnecter"
                 >
-
                     <Ionicons
                         name="log-out-outline"
                         size={24}
@@ -361,12 +381,10 @@ export default function ProfileScreen() {
                     <Text style={styles.logoutText}>
                         Se déconnecter
                     </Text>
-
                 </Pressable>
 
                 {/* Informations de l'application */}
                 <View style={styles.footer}>
-
                     <Text style={styles.footerTitle}>
                         MV Beats
                     </Text>
@@ -378,11 +396,8 @@ export default function ProfileScreen() {
                     <Text style={styles.versionText}>
                         Version 1.0.0
                     </Text>
-
                 </View>
-
             </ScrollView>
-
         </SafeAreaView>
     );
 }
@@ -390,7 +405,6 @@ export default function ProfileScreen() {
 // Styles dynamiques
 const createStyles = (colors) =>
     StyleSheet.create({
-
         container: {
             flex: 1,
             backgroundColor: colors.background,
@@ -496,6 +510,49 @@ const createStyles = (colors) =>
             fontWeight: '600',
         },
 
+        // Administration
+        adminSection: {
+            marginBottom: 25,
+        },
+
+        adminCard: {
+            flexDirection: 'row',
+            alignItems: 'center',
+            backgroundColor: colors.surface,
+            borderColor: colors.primary,
+            borderWidth: 1,
+            borderRadius: 14,
+            padding: 16,
+            minHeight: 80,
+            gap: 12,
+        },
+
+        adminIcon: {
+            width: 48,
+            height: 48,
+            borderRadius: 14,
+            backgroundColor: colors.card,
+            alignItems: 'center',
+            justifyContent: 'center',
+        },
+
+        adminContent: {
+            flex: 1,
+            gap: 5,
+        },
+
+        adminTitle: {
+            color: colors.primary,
+            fontSize: 16,
+            fontWeight: '700',
+        },
+
+        adminDescription: {
+            color: colors.textSecondary,
+            fontSize: 12,
+            lineHeight: 18,
+        },
+
         // Apparence
         themeDescription: {
             color: colors.textSecondary,
@@ -588,5 +645,4 @@ const createStyles = (colors) =>
             fontSize: 11,
             marginTop: 5,
         },
-
     });

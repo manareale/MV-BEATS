@@ -482,3 +482,117 @@ export async function filterSongs({
 
     return normalizeSongList(rows);
 }
+// ==========================================
+// 9. CATÉGORIES AUTORISÉES
+// ==========================================
+
+export const SONG_CATEGORIES = [
+    'hiphop',
+    'jazz',
+    'rock',
+    'pop',
+    'electronic',
+    'ambient',
+    'classical',
+    'reggae',
+];
+
+// ==========================================
+// 10. AJOUTER UNE CHANSON — ADMIN
+// ==========================================
+
+export async function createSong(data, options = {}) {
+    const token = validateToken(options.token);
+
+    const title = normalizeText(data?.title);
+
+    if (!title || title.length > 255) {
+        throw new ApiError(
+            'Le titre doit contenir entre 1 et 255 caractères.',
+            { code: 'INVALID_TITLE' }
+        );
+    }
+
+    const artistId = validateArtistId(data?.artistId);
+
+    const category =
+        normalizeText(data?.category).toLowerCase() || null;
+
+    if (category && !SONG_CATEGORIES.includes(category)) {
+        throw new ApiError(
+            'Catégorie invalide.',
+            { code: 'INVALID_CATEGORY' }
+        );
+    }
+
+    let duration = null;
+
+    if (
+        data?.duration !== undefined &&
+        data?.duration !== null &&
+        data?.duration !== ''
+    ) {
+        duration = Number(data.duration);
+
+        if (
+            !Number.isInteger(duration) ||
+            duration < 0 ||
+            duration > 4294967295
+        ) {
+            throw new ApiError(
+                'La durée doit être un nombre entier positif ou nul.',
+                { code: 'INVALID_DURATION' }
+            );
+        }
+    }
+
+    const releaseDate = data?.releaseDate
+        ? validateDate(data.releaseDate)
+        : null;
+
+    if (releaseDate && Number(releaseDate.slice(0, 4)) < 1000) {
+        throw new ApiError(
+            'Date de sortie invalide.',
+            { code: 'INVALID_DATE' }
+        );
+    }
+
+    const payload = {
+        title,
+        artistId,
+        category,
+        duration,
+
+        coverUri:
+            normalizeText(data?.coverUri) || null,
+
+        audioUrl:
+            normalizeText(data?.audioUrl) || null,
+
+        releaseDate,
+    };
+
+    if (data?.source) {
+        payload.source = normalizeText(data.source);
+    }
+
+    if (data?.externalId) {
+        payload.externalId = String(data.externalId);
+    }
+
+    return api.post('/songs', payload, { token });
+}
+
+// ==========================================
+// 11. SUPPRIMER UNE CHANSON — ADMIN
+// ==========================================
+
+export async function deleteSong(id, options = {}) {
+    const token = validateToken(options.token);
+    const songId = validateSongId(id);
+
+    return api.delete(
+        `/songs/${encodeURIComponent(songId)}`,
+        { token }
+    );
+}

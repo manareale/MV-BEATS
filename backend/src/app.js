@@ -10,9 +10,29 @@ import profilesRoutes from './modules/profiles/profiles.routes.js';
 import favoritesRoutes from './modules/favorites/favorites.routes.js';
 import artistsRoutes from './modules/artists/artists.routes.js';
 
+//const app = express();
+//app.use(cors());
+//app.use(express.json());
+
 const app = express();
+
+// Diagnostic temporaire des connexions
+app.use((req, res, next) => {
+  console.log(`[HTTP] ${req.method} ${req.path} - IP: ${req.ip}`);
+  next();
+});
+
 app.use(cors());
 app.use(express.json());
+
+// Diagnostic temporaire du serveur
+app.get('/health', (req, res) => {
+  res.status(200).json({
+    status: 'OK',
+    message: 'MV Beats API fonctionne',
+    timestamp: new Date().toISOString(),
+  });
+});
 
 app.use('/auth', authRoutes);
 app.use('/users', usersRoutes);

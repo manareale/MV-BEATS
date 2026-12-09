@@ -399,3 +399,133 @@ export async function fetchArtistsWithImages() {
         hasImage: true,
     });
 }
+// ==========================================
+// 9. VALIDATION ADMIN
+// ==========================================
+
+function validateAdminToken(token) {
+    if (typeof token !== 'string' || !token.trim()) {
+        throw new ApiError(
+            'Vous devez être connecté.',
+            {
+                status: 401,
+                code: 'AUTH_REQUIRED',
+            }
+        );
+    }
+
+    return token.trim();
+}
+
+// ==========================================
+// 10. PRÉPARER LES DONNÉES D'UN ARTISTE
+// ==========================================
+
+function buildArtistPayload(data, partial = false) {
+    const payload = {};
+
+    if (!partial || data?.name !== undefined) {
+        const name = normalizeText(data?.name);
+
+        if (!name) {
+            throw new ApiError(
+                'Le nom de l’artiste est requis.',
+                { code: 'INVALID_ARTIST_NAME' }
+            );
+        }
+
+        payload.name = name;
+    }
+
+    const optionalFields = [
+        'website',
+        'image',
+        'shorturl',
+        'shareurl',
+    ];
+
+    for (const field of optionalFields) {
+        if (data?.[field] !== undefined) {
+            payload[field] =
+                normalizeText(data[field]) || null;
+        }
+    }
+
+    if (data?.joindate !== undefined) {
+        payload.joindate = data.joindate
+            ? validateDate(data.joindate)
+            : null;
+    }
+
+    if (data?.source !== undefined) {
+        payload.source =
+            normalizeText(data.source) || 'manual';
+    }
+
+    if (data?.externalId !== undefined) {
+        payload.externalId =
+            data.externalId == null
+                ? null
+                : String(data.externalId).trim() || null;
+    }
+
+    return payload;
+}
+
+// ==========================================
+// 11. AJOUTER UN ARTISTE — ADMIN
+// ==========================================
+
+export async function createArtist(data, options = {}) {
+    const token = validateAdminToken(options.token);
+
+    const payload = buildArtistPayload(data);
+
+    return api.post(
+        '/artists',
+        payload,
+        { token }
+    );
+}
+
+// ==========================================
+// 12. MODIFIER UN ARTISTE — ADMIN
+// ==========================================
+
+export async function updateArtist(
+    id,
+    data,
+    options = {}
+) {
+    const token = validateAdminToken(options.token);
+    const artistId = validateArtistId(id);
+
+    const payload = buildArtistPayload(data, true);
+
+    if (Object.keys(payload).length === 0) {
+        throw new ApiError(
+            'Aucune modification à enregistrer.',
+            { code: 'EMPTY_UPDATE' }
+        );
+    }
+
+    return api.put(
+        `/artists/${encodeURIComponent(artistId)}`,
+        payload,
+        { token }
+    );
+}
+
+// ==========================================
+// 13. SUPPRIMER UN ARTISTE — ADMIN
+// ==========================================
+
+export async function deleteArtist(id, options = {}) {
+    const token = validateAdminToken(options.token);
+    const artistId = validateArtistId(id);
+
+    return api.delete(
+        `/artists/${encodeURIComponent(artistId)}`,
+        { token }
+    );
+}
