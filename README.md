@@ -9,6 +9,8 @@ Les utilisateurs explorent un catalogue de chansons libres de droits (Jamendo), 
 
 **Conteneur** : Manare , 10.10.1.103
 
+**Compte admin pour tester les focntionnalites** :Admin@mvbeats.com / AdminAdmin123
+
 ---
 
 ## 1. Déploiement officiel (conteneur de l'école)
