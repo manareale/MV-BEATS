@@ -135,11 +135,11 @@ export default function AdminSongsScreen() {
     const [refreshing, setRefreshing] = useState(false);
     const [error, setError] = useState(null);
 
-    const [deletingId, setDeletingId] = useState(null);
+    const [deactivatingId, setDeactivatingId] = useState(null);
 
     // Empêche les opérations simultanées.
     const requestLock = useRef(false);
-    const deleteLock = useRef(false);
+    const deactivateLock = useRef(false);
     const requestVersion = useRef(0);
     const mountedRef = useRef(false);
 
@@ -156,7 +156,7 @@ export default function AdminSongsScreen() {
                 !token ||
                 !isAdmin ||
                 requestLock.current ||
-                deleteLock.current
+                deactivateLock.current
             ) {
                 return;
             }
@@ -257,32 +257,35 @@ export default function AdminSongsScreen() {
     }, [songs, search]);
 
     // ======================================
-    // 7. SUPPRESSION
+    // 7. DÉSACTIVATION
     // ======================================
 
-    const handleDelete = async (song) => {
+    const handleDeactivate = async (song) => {
         if (
             !isAdmin ||
             !token ||
-            deleteLock.current ||
+            deactivateLock.current ||
             requestLock.current ||
             !mountedRef.current
         ) {
             return;
         }
 
-        deleteLock.current = true;
-        setDeletingId(song.id);
+        deactivateLock.current = true;
+        setDeactivatingId(song.id);
 
-        let deleted = false;
+        let deactivated = false;
 
         try {
+            // Le DELETE du backend effectue une
+            // désactivation logique (is_active = FALSE).
+            // La chanson reste dans MySQL.
             await deleteSong(song.id, { token });
 
-            deleted = true;
+            deactivated = true;
 
             if (mountedRef.current) {
-                // Retire immédiatement la chanson de la liste.
+                // Retire la chanson du catalogue actif.
                 setSongs((previous) =>
                     previous.filter(
                         (item) => item.id !== song.id
@@ -302,50 +305,54 @@ export default function AdminSongsScreen() {
             Alert.alert(
                 'Erreur',
                 err?.message ??
-                'Impossible de supprimer cette chanson.'
+                'Impossible de désactiver cette chanson.'
             );
         } finally {
-            deleteLock.current = false;
+            deactivateLock.current = false;
 
             if (mountedRef.current) {
-                setDeletingId(null);
+                setDeactivatingId(null);
             }
         }
 
-        if (deleted && mountedRef.current) {
-            // Vérifie le catalogue auprès du serveur.
+        if (deactivated && mountedRef.current) {
+            // Actualise le catalogue depuis le serveur.
             await loadSongs(true);
 
             if (mountedRef.current) {
                 Alert.alert(
-                    'Succès',
-                    'La chanson a été supprimée du catalogue.'
+                    'Chanson désactivée',
+                    'La chanson a été retirée du catalogue actif.'
                 );
             }
         }
     };
 
-    // Demande une confirmation avant la suppression.
-    const confirmDelete = (song) => {
+    // Demande une confirmation avant la désactivation.
+    const confirmDeactivate = (song) => {
         if (
-            deleteLock.current ||
+            !isAdmin ||
+            !token ||
+            deactivateLock.current ||
             requestLock.current
         ) {
             return;
         }
 
         Alert.alert(
-            'Supprimer la chanson',
-            `Voulez-vous vraiment supprimer « ${song.title} » du catalogue ?`,
+            'Désactiver la chanson',
+            `Voulez-vous vraiment désactiver « ${song.title} » ?\n\n` +
+            'Cette chanson ne sera plus disponible dans le catalogue actif. ' +
+            'Elle restera enregistrée dans la base de données.',
             [
                 {
                     text: 'Annuler',
                     style: 'cancel',
                 },
                 {
-                    text: 'Supprimer',
+                    text: 'Désactiver',
                     style: 'destructive',
-                    onPress: () => handleDelete(song),
+                    onPress: () => handleDeactivate(song),
                 },
             ],
             { cancelable: true }
@@ -360,19 +367,21 @@ export default function AdminSongsScreen() {
         if (
             !isAdmin ||
             !token ||
-            deleteLock.current
+            deactivateLock.current
         ) {
             return;
         }
 
         router.push('/admin/ajouter-chanson');
     };
+
     // ======================================
     // 9. AFFICHAGE D'UNE CHANSON
     // ======================================
 
     const renderSong = ({ item }) => {
-        const isDeleting = deletingId === item.id;
+        const isDeactivating =
+            deactivatingId === item.id;
 
         return (
             <View
@@ -425,39 +434,66 @@ export default function AdminSongsScreen() {
 
                         {formatDuration(item.duration)}
                     </Text>
+
+                    {/* Statut de la chanson */}
+                    <View
+                        style={[
+                            styles.statusBadge,
+                            {
+                                backgroundColor: `${primary}18`,
+                            },
+                        ]}
+                    >
+                        <View
+                            style={[
+                                styles.statusDot,
+                                { backgroundColor: primary },
+                            ]}
+                        />
+
+                        <Text
+                            style={[
+                                styles.statusText,
+                                { color: primary },
+                            ]}
+                        >
+                            Active
+                        </Text>
+                    </View>
                 </View>
 
+                {/* Bouton de désactivation */}
                 <TouchableOpacity
                     style={[
-                        styles.deleteButton,
+                        styles.deactivateButton,
                         {
                             backgroundColor: `${danger}20`,
                             opacity:
-                                deletingId !== null &&
-                                    !isDeleting
+                                deactivatingId !== null &&
+                                !isDeactivating
                                     ? 0.4
                                     : 1,
                         },
                     ]}
                     disabled={
-                        deletingId !== null ||
+                        deactivatingId !== null ||
                         loading ||
                         refreshing
                     }
-                    onPress={() => confirmDelete(item)}
+                    onPress={() => confirmDeactivate(item)}
                     accessibilityRole="button"
                     accessibilityLabel={
-                        `Supprimer ${item.title}`
+                        `Désactiver ${item.title}`
                     }
                 >
-                    {isDeleting ? (
+                    {isDeactivating ? (
                         <ActivityIndicator
                             size="small"
                             color={danger}
                         />
                     ) : (
                         <Ionicons
-                            name="trash-outline"
+                            name="ban-outline"
                             size={22}
                             color={danger}
                         />
@@ -536,7 +572,7 @@ export default function AdminSongsScreen() {
                         ? 'Chargement du catalogue...'
                         : error
                             ? `${songs.length} chansons chargées`
-                            : `${songs.length} chansons disponibles`}
+                            : `${songs.length} chansons actives`}
                 </Text>
 
                 {/* Bouton d'ajout */}
@@ -544,8 +580,12 @@ export default function AdminSongsScreen() {
                     style={[
                         styles.addButton,
                         { backgroundColor: primary },
+                        deactivatingId !== null && {
+                            opacity: 0.5,
+                        },
                     ]}
                     onPress={handleAddSong}
+                    disabled={deactivatingId !== null}
                     accessibilityRole="button"
                 >
                     <Ionicons
@@ -558,6 +598,34 @@ export default function AdminSongsScreen() {
                         Ajouter une chanson
                     </Text>
                 </TouchableOpacity>
+
+                {/* Information sur la désactivation */}
+                <View
+                    style={[
+                        styles.infoCard,
+                        {
+                            backgroundColor: colors.surface,
+                            borderColor: colors.border,
+                        },
+                    ]}
+                >
+                    <Ionicons
+                        name="information-circle-outline"
+                        size={23}
+                        color={primary}
+                    />
+
+                    <Text
+                        style={[
+                            styles.infoText,
+                            { color: colors.textSecondary },
+                        ]}
+                    >
+                        Désactiver une chanson la retire du
+                        catalogue actif sans la supprimer
+                        définitivement.
+                    </Text>
+                </View>
 
                 {/* Barre de recherche */}
                 <View
@@ -644,8 +712,9 @@ export default function AdminSongsScreen() {
                             onPress={() => loadSongs(true)}
                             disabled={
                                 refreshing ||
-                                deletingId !== null
+                                deactivatingId !== null
                             }
+                            accessibilityLabel="Réessayer"
                         >
                             <Ionicons
                                 name="refresh"
@@ -704,7 +773,7 @@ export default function AdminSongsScreen() {
                                     >
                                         {search.trim()
                                             ? 'Aucune chanson trouvée.'
-                                            : 'Le catalogue est vide.'}
+                                            : 'Aucune chanson active.'}
                                     </Text>
                                 </View>
                             ) : null
@@ -749,13 +818,29 @@ const styles = StyleSheet.create({
         paddingVertical: 15,
         borderRadius: 14,
         gap: 10,
-        marginBottom: 18,
+        marginBottom: 15,
     },
 
     addButtonText: {
         color: '#FFFFFF',
         fontSize: 15,
         fontWeight: '700',
+    },
+
+    infoCard: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        borderWidth: 1,
+        borderRadius: 12,
+        padding: 12,
+        gap: 10,
+        marginBottom: 16,
+    },
+
+    infoText: {
+        flex: 1,
+        fontSize: 12,
+        lineHeight: 18,
     },
 
     searchContainer: {
@@ -826,7 +911,29 @@ const styles = StyleSheet.create({
         fontSize: 11,
     },
 
-    deleteButton: {
+    statusBadge: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        alignSelf: 'flex-start',
+        paddingHorizontal: 8,
+        paddingVertical: 4,
+        borderRadius: 6,
+        gap: 5,
+        marginTop: 7,
+    },
+
+    statusDot: {
+        width: 6,
+        height: 6,
+        borderRadius: 3,
+    },
+
+    statusText: {
+        fontSize: 10,
+        fontWeight: '700',
+    },
+
+    deactivateButton: {
         width: 42,
         height: 42,
         borderRadius: 11,

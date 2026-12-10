@@ -2065,3 +2065,142 @@ export async function modifierMetadonneesSync(
     return true;
   });
 }
+
+// ==========================================
+// 29. SUPPRIMER LES DONNEES LOCALES D'UN COMPTE
+// ==========================================
+
+
+export async function supprimerDonneesCompte(profileIds) {
+  if (!Array.isArray(profileIds)) {
+    throw new Error('Liste des profils invalide.');
+  }
+
+  const profils = [
+    ...new Set(
+      profileIds.map((id) => validerProfil(id))
+    ),
+  ];
+
+  if (profils.length === 0) {
+    return {
+      success: true,
+      deletedProfileIds: [],
+    };
+  }
+
+  return transactionLocale(async (tx) => {
+
+    // Conserver les identifiants des profils supprimés.
+    await tx.execAsync(`
+      CREATE TABLE IF NOT EXISTS deleted_profiles (
+        profile_id TEXT PRIMARY KEY NOT NULL
+      );
+    `);
+
+    // Protéger les tables contenant des données
+    // personnelles contre les anciennes écritures.
+    const tables = [
+      'local_playlists',
+      'local_favorites',
+      'local_listening_history',
+      'sync_operations',
+      'sync_metadata',
+    ];
+
+    for (const table of tables) {
+      for (const action of ['INSERT', 'UPDATE']) {
+
+        const triggerName =
+          `protect_${table}_${action.toLowerCase()}`;
+
+        await tx.execAsync(`
+          CREATE TRIGGER IF NOT EXISTS ${triggerName}
+          BEFORE ${action} ON ${table}
+          FOR EACH ROW
+          WHEN EXISTS (
+            SELECT 1
+            FROM deleted_profiles
+            WHERE profile_id = CAST(NEW.profile_id AS TEXT)
+          )
+          BEGIN
+            SELECT RAISE(ABORT, 'PROFILE_DELETED');
+          END;
+        `);
+      }
+    }
+
+    for (const profil of profils) {
+
+      // Bloquer définitivement les anciennes écritures.
+      await tx.runAsync(
+        `INSERT OR IGNORE INTO deleted_profiles
+         (profile_id) VALUES (?)`,
+        [profil]
+      );
+
+      // Supprimer les opérations en attente.
+      await tx.runAsync(
+        `DELETE FROM sync_operations
+         WHERE profile_id = ?`,
+        [profil]
+      );
+
+      // Supprimer les associations des playlists.
+      await tx.runAsync(
+        `DELETE FROM local_playlist_songs
+         WHERE playlist_local_id IN (
+           SELECT local_id
+           FROM local_playlists
+           WHERE profile_id = ?
+         )`,
+        [profil]
+      );
+
+      // Supprimer les playlists.
+      await tx.runAsync(
+        `DELETE FROM local_playlists
+         WHERE profile_id = ?`,
+        [profil]
+      );
+
+      // Supprimer les favoris.
+      await tx.runAsync(
+        `DELETE FROM local_favorites
+         WHERE profile_id = ?`,
+        [profil]
+      );
+
+      // Supprimer l'historique.
+      await tx.runAsync(
+        `DELETE FROM local_listening_history
+         WHERE profile_id = ?`,
+        [profil]
+      );
+
+      // Supprimer les métadonnées.
+      await tx.runAsync(
+        `DELETE FROM sync_metadata
+         WHERE profile_id = ?`,
+        [profil]
+      );
+    }
+
+    // Vérifier l'intégrité de la base.
+    const violations = await tx.getAllAsync(
+      'PRAGMA foreign_key_check;'
+    );
+
+    if (violations.length > 0) {
+      throw new Error(
+        'Erreur d’intégrité après la suppression locale.'
+      );
+    }
+
+    return {
+      success: true,
+      deletedProfileIds: profils.map(Number),
+    };
+  });
+}
+
