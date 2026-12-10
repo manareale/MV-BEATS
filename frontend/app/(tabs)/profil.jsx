@@ -1,4 +1,3 @@
-
 import {
     View,
     Text,
@@ -18,25 +17,24 @@ import { useAuth } from '../../contexts/AuthContext';
 import { useLibrary } from '../../contexts/LibraryContext';
 import { useHistory } from '../../contexts/HistoryContext';
 
-// Thèmes disponibles
-import { themes } from '../../constants/themes';
-
 export default function ProfileScreen() {
-
     const router = useRouter();
 
-    // Gestion du thème
-    const {
-        colors,
-        themeName,
-        changeTheme,
-    } = useTheme();
+    // Couleurs du thème actif
+    const { colors } = useTheme();
 
-    // Informations du profil actif
+    // Informations du compte et du profil actif
     const {
+        user,
         profile,
         logout,
+        isAuthenticated,
     } = useAuth();
+
+    // Vérifier le rôle du compte authentifié
+    const isAdmin =
+        isAuthenticated &&
+        String(user?.role ?? '').toUpperCase() === 'ADMIN';
 
     // Statistiques de la bibliothèque
     const {
@@ -45,9 +43,7 @@ export default function ProfileScreen() {
     } = useLibrary();
 
     // Statistiques de l'historique
-    const {
-        totalListens,
-    } = useHistory();
+    const { totalListens } = useHistory();
 
     const styles = createStyles(colors);
 
@@ -85,49 +81,33 @@ export default function ProfileScreen() {
             id: 'settings',
             titre: 'Paramètres',
             icone: 'settings-outline',
-            route: null,
+            route: '/parametres',
             count: null,
-        },
-    ];
-
-    // Options de thèmes
-    const themeOptions = [
-        {
-            id: 'dark',
-            icone: 'moon-outline',
-        },
-        {
-            id: 'light',
-            icone: 'sunny-outline',
-        },
-        {
-            id: 'midnight',
-            icone: 'sparkles-outline',
         },
     ];
 
     // Navigation vers une section
     const handleSectionPress = (section) => {
-
         if (section.route) {
-
             router.push(section.route);
+        }
+    };
 
+    // Accès à l'administration
+    const handleAdminPress = () => {
+        if (!isAdmin) {
+            Alert.alert(
+                'Accès refusé',
+                "Vous ne disposez pas des permissions nécessaires."
+            );
             return;
-
         }
 
-        // Sections pas encore implémentées
-        Alert.alert(
-            section.titre,
-            'Cette fonctionnalité sera bientôt disponible.'
-        );
-
+        router.push('/admin');
     };
 
     // Déconnexion avec confirmation
     const handleLogout = () => {
-
         Alert.alert(
             'Déconnexion',
             'Voulez-vous vraiment vous déconnecter ?',
@@ -146,7 +126,6 @@ export default function ProfileScreen() {
                 cancelable: true,
             }
         );
-
     };
 
     return (
@@ -154,7 +133,6 @@ export default function ProfileScreen() {
             style={styles.container}
             edges={['top', 'left', 'right']}
         >
-
             <ScrollView
                 contentContainerStyle={styles.content}
                 showsVerticalScrollIndicator={false}
@@ -167,19 +145,16 @@ export default function ProfileScreen() {
 
                 {/* Informations du profil */}
                 <View style={styles.profileContainer}>
-
                     <View style={styles.avatar}>
-
                         <Ionicons
                             name={
-                                profile?.role === 'admin'
+                                isAdmin
                                     ? 'shield-checkmark-outline'
                                     : 'person-outline'
                             }
                             size={45}
                             color={colors.primary}
                         />
-
                     </View>
 
                     <Text style={styles.profileName}>
@@ -187,13 +162,10 @@ export default function ProfileScreen() {
                     </Text>
 
                     <Text style={styles.profileSubtitle}>
-
-                        {profile?.role === 'admin'
+                        {isAdmin
                             ? 'Administrateur'
                             : 'Mon univers musical'}
-
                     </Text>
-
                 </View>
 
                 {/* Bibliothèque */}
@@ -202,17 +174,13 @@ export default function ProfileScreen() {
                 </Text>
 
                 <View style={styles.sectionsContainer}>
-
                     {sections.map((section) => (
-
                         <Pressable
                             key={section.id}
                             style={({ pressed }) => [
                                 styles.sectionRow,
                                 {
-                                    opacity: pressed
-                                        ? 0.7
-                                        : 1,
+                                    opacity: pressed ? 0.7 : 1,
                                 },
                             ]}
                             onPress={() =>
@@ -225,16 +193,13 @@ export default function ProfileScreen() {
                                     : section.titre
                             }
                         >
-
                             {/* Icône */}
                             <View style={styles.sectionIcon}>
-
                                 <Ionicons
                                     name={section.icone}
                                     size={24}
                                     color={colors.primary}
                                 />
-
                             </View>
 
                             {/* Nom de la section */}
@@ -244,15 +209,11 @@ export default function ProfileScreen() {
 
                             {/* Compteur dynamique */}
                             {section.count !== null && (
-
                                 <View style={styles.countContainer}>
-
                                     <Text style={styles.countText}>
                                         {section.count}
                                     </Text>
-
                                 </View>
-
                             )}
 
                             {/* Indicateur de navigation */}
@@ -261,88 +222,54 @@ export default function ProfileScreen() {
                                 size={20}
                                 color={colors.textSecondary}
                             />
-
                         </Pressable>
-
                     ))}
-
                 </View>
 
-                {/* Apparence */}
-                <Text style={styles.sectionTitle}>
-                    Apparence
-                </Text>
+                {/* Administration : réservée au compte ADMIN */}
+                {isAdmin && (
+                    <View style={styles.adminSection}>
+                        <Text style={styles.sectionTitle}>
+                            Administration
+                        </Text>
 
-                <Text style={styles.themeDescription}>
-                    Personnalisez votre expérience musicale.
-                </Text>
-
-                <View style={styles.themesContainer}>
-
-                    {themeOptions.map((option) => {
-
-                        const isActive =
-                            themeName === option.id;
-
-                        return (
-                            <Pressable
-                                key={option.id}
-                                style={[
-                                    styles.themeCard,
-                                    isActive &&
-                                        styles.activeThemeCard,
-                                ]}
-                                onPress={() =>
-                                    changeTheme(option.id)
-                                }
-                                accessibilityRole="button"
-                                accessibilityLabel={
-                                    `Thème ${themes[option.id].name}`
-                                }
-                                accessibilityState={{
-                                    selected: isActive,
-                                }}
-                            >
-
+                        <Pressable
+                            style={({ pressed }) => [
+                                styles.adminCard,
+                                {
+                                    opacity: pressed ? 0.7 : 1,
+                                },
+                            ]}
+                            onPress={handleAdminPress}
+                            accessibilityRole="button"
+                            accessibilityLabel="Ouvrir l'administration"
+                        >
+                            <View style={styles.adminIcon}>
                                 <Ionicons
-                                    name={option.icone}
+                                    name="shield-checkmark-outline"
                                     size={28}
-                                    color={
-                                        isActive
-                                            ? colors.primary
-                                            : colors.textSecondary
-                                    }
+                                    color={colors.primary}
                                 />
+                            </View>
 
-                                <Text
-                                    style={[
-                                        styles.themeName,
-                                        isActive &&
-                                            styles.activeThemeName,
-                                    ]}
-                                >
-
-                                    {themes[option.id].name}
-
+                            <View style={styles.adminContent}>
+                                <Text style={styles.adminTitle}>
+                                    Espace administrateur
                                 </Text>
 
-                                {isActive && (
+                                <Text style={styles.adminDescription}>
+                                    Gérer la plateforme MV Beats
+                                </Text>
+                            </View>
 
-                                    <Ionicons
-                                        name="checkmark-circle"
-                                        size={18}
-                                        color={colors.primary}
-                                        style={styles.themeCheck}
-                                    />
-
-                                )}
-
-                            </Pressable>
-                        );
-
-                    })}
-
-                </View>
+                            <Ionicons
+                                name="chevron-forward"
+                                size={22}
+                                color={colors.primary}
+                            />
+                        </Pressable>
+                    </View>
+                )}
 
                 {/* Déconnexion */}
                 <Pressable
@@ -351,7 +278,6 @@ export default function ProfileScreen() {
                     accessibilityRole="button"
                     accessibilityLabel="Se déconnecter"
                 >
-
                     <Ionicons
                         name="log-out-outline"
                         size={24}
@@ -361,12 +287,10 @@ export default function ProfileScreen() {
                     <Text style={styles.logoutText}>
                         Se déconnecter
                     </Text>
-
                 </Pressable>
 
                 {/* Informations de l'application */}
                 <View style={styles.footer}>
-
                     <Text style={styles.footerTitle}>
                         MV Beats
                     </Text>
@@ -378,11 +302,9 @@ export default function ProfileScreen() {
                     <Text style={styles.versionText}>
                         Version 1.0.0
                     </Text>
-
                 </View>
 
             </ScrollView>
-
         </SafeAreaView>
     );
 }
@@ -496,52 +418,47 @@ const createStyles = (colors) =>
             fontWeight: '600',
         },
 
-        // Apparence
-        themeDescription: {
-            color: colors.textSecondary,
-            fontSize: 14,
-            marginBottom: 15,
+        // Administration
+        adminSection: {
+            marginBottom: 25,
         },
 
-        themesContainer: {
+        adminCard: {
             flexDirection: 'row',
-            gap: 10,
+            alignItems: 'center',
+            backgroundColor: colors.surface,
+            borderColor: colors.primary,
+            borderWidth: 1,
+            borderRadius: 14,
+            padding: 16,
+            minHeight: 80,
+            gap: 12,
         },
 
-        themeCard: {
-            flex: 1,
-            backgroundColor: colors.surface,
-            borderWidth: 1,
-            borderColor: colors.border,
-            borderRadius: 12,
-            paddingVertical: 20,
-            paddingHorizontal: 5,
+        adminIcon: {
+            width: 48,
+            height: 48,
+            borderRadius: 14,
+            backgroundColor: colors.card,
             alignItems: 'center',
             justifyContent: 'center',
-            gap: 10,
-            position: 'relative',
         },
 
-        activeThemeCard: {
-            borderColor: colors.primary,
-            borderWidth: 2,
+        adminContent: {
+            flex: 1,
+            gap: 5,
         },
 
-        themeName: {
-            color: colors.textSecondary,
-            fontSize: 13,
-            fontWeight: '500',
-        },
-
-        activeThemeName: {
+        adminTitle: {
             color: colors.primary,
-            fontWeight: '600',
+            fontSize: 16,
+            fontWeight: '700',
         },
 
-        themeCheck: {
-            position: 'absolute',
-            top: 5,
-            right: 5,
+        adminDescription: {
+            color: colors.textSecondary,
+            fontSize: 12,
+            lineHeight: 18,
         },
 
         // Déconnexion
@@ -551,7 +468,7 @@ const createStyles = (colors) =>
             justifyContent: 'center',
             gap: 10,
             padding: 16,
-            marginTop: 30,
+            marginTop: 10,
             marginBottom: 20,
             borderWidth: 1,
             borderColor: colors.error,
@@ -588,5 +505,4 @@ const createStyles = (colors) =>
             fontSize: 11,
             marginTop: 5,
         },
-
     });

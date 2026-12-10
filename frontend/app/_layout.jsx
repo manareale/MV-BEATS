@@ -1,142 +1,175 @@
-
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 
 import {
-  GestureHandlerRootView,
+    GestureHandlerRootView,
 } from 'react-native-gesture-handler';
 
 import {
-  ThemeProvider,
-  useTheme,
+    ThemeProvider,
+    useTheme,
 } from '../contexts/ThemeContext';
 
 import {
-  AuthProvider,
-  useAuth,
+    AuthProvider,
+    useAuth,
 } from '../contexts/AuthContext';
 
 import {
-  PlayerProvider,
+    PlayerProvider,
 } from '../contexts/PlayerContext';
 
 import {
-  LibraryProvider,
+    LibraryProvider,
 } from '../contexts/LibraryContext';
 
 import {
-  HistoryProvider,
+    HistoryProvider,
 } from '../contexts/HistoryContext';
 
 import ErrorBoundary from '../components/ErrorBoundary';
 import SyncCoordinator from '../components/SyncCoordinator';
 
 function RootNavigator() {
-  const { colors } = useTheme();
+    const { colors } = useTheme();
 
-  const {
-    isAuthenticated,
-    profile,
-  } = useAuth();
+    const {
+        user,
+        isAuthenticated,
+        profile,
+    } = useAuth();
 
-  return (
-    <>
-      <StatusBar style={colors.statusBar} />
+    // Vérifier le rôle du compte
+    const isAdmin =
+        isAuthenticated &&
+        String(user?.role ?? '').toUpperCase() === 'ADMIN';
 
-      <Stack
-        screenOptions={{
-          headerShown: false,
-          contentStyle: {
-            backgroundColor: colors.background,
-          },
-        }}
-      >
-        <Stack.Protected
-          guard={!isAuthenticated}
-        >
-          <Stack.Screen name="connexion" />
-        </Stack.Protected>
+    return (
+        <>
+            <StatusBar style={colors.statusBar} />
 
-        <Stack.Protected
-          guard={isAuthenticated && !profile}
-        >
-          <Stack.Screen name="selection-profil" />
-        </Stack.Protected>
+            <Stack
+                screenOptions={{
+                    headerShown: false,
+                    contentStyle: {
+                        backgroundColor: colors.background,
+                    },
+                }}
+            >
+                {/* Utilisateur non connecté */}
+                <Stack.Protected
+                    guard={!isAuthenticated}
+                >
+                    <Stack.Screen name="connexion" />
+                </Stack.Protected>
 
-        <Stack.Protected
-          guard={isAuthenticated && !!profile}
-        >
-          <Stack.Screen name="(tabs)" />
+                {/* Utilisateur connecté sans profil */}
+                <Stack.Protected
+                    guard={isAuthenticated && !profile}
+                >
+                    <Stack.Screen name="selection-profil" />
+                </Stack.Protected>
 
-          <Stack.Screen
-            name="lecteur"
-            options={{
-              presentation: 'modal',
-              animation: 'slide_from_bottom',
-            }}
-          />
+                {/* Application musicale */}
+                <Stack.Protected
+                    guard={isAuthenticated && !!profile}
+                >
+                    <Stack.Screen name="(tabs)" />
 
-          <Stack.Screen name="favoris" />
-          <Stack.Screen name="playlists" />
-          <Stack.Screen name="creer-playlist" />
-          <Stack.Screen name="playlist/[id]" />
+                    <Stack.Screen
+                        name="lecteur"
+                        options={{
+                            presentation: 'modal',
+                            animation: 'slide_from_bottom',
+                        }}
+                    />
 
-          <Stack.Screen
-            name="chanson/[id]"
-            options={{
-              animation: 'slide_from_right',
-            }}
-          />
+                    <Stack.Screen name="favoris" />
 
-          <Stack.Screen
-            name="historique"
-            options={{
-              animation: 'slide_from_right',
-            }}
-          />
+                    <Stack.Screen name="playlists" />
 
-          <Stack.Screen
-            name="statistiques"
-            options={{
-              animation: 'slide_from_right',
-            }}
-          />
-        </Stack.Protected>
-      </Stack>
-    </>
-  );
+                    <Stack.Screen name="creer-playlist" />
+
+                    <Stack.Screen name="playlist/[id]" />
+
+                    <Stack.Screen
+                        name="chanson/[id]"
+                        options={{
+                            animation: 'slide_from_right',
+                        }}
+                    />
+
+                    <Stack.Screen
+                        name="historique"
+                        options={{
+                            animation: 'slide_from_right',
+                        }}
+                    />
+
+                    <Stack.Screen
+                        name="statistiques"
+                        options={{
+                            animation: 'slide_from_right',
+                        }}
+                    />
+
+                    {/* Page Paramètres */}
+                    <Stack.Screen
+                        name="parametres"
+                        options={{
+                            animation: 'slide_from_right',
+                        }}
+                    />
+
+                </Stack.Protected>
+
+                {/* Administration : compte ADMIN uniquement */}
+                <Stack.Protected
+                    guard={isAdmin && !!profile}
+                >
+                    <Stack.Screen
+                        name="admin"
+                        options={{
+                            animation: 'slide_from_right',
+                        }}
+                    />
+                </Stack.Protected>
+            </Stack>
+        </>
+    );
 }
 
+// Réinitialiser le lecteur lors d'un changement de profil
 function ProfilePlayerProvider({ children }) {
-  const { profile } = useAuth();
+    const { profile } = useAuth();
 
-  return (
-    <PlayerProvider
-      key={profile?.id ?? 'guest'}
-    >
-      {children}
-    </PlayerProvider>
-  );
+    return (
+        <PlayerProvider
+            key={profile?.id ?? 'guest'}
+        >
+            {children}
+        </PlayerProvider>
+    );
 }
 
 export default function RootLayout() {
-  return (
-    <GestureHandlerRootView style={{ flex: 1 }}>
-      <ThemeProvider>
-        <ErrorBoundary>
-          <AuthProvider>
-            <LibraryProvider>
-              <SyncCoordinator />
+    return (
+        <GestureHandlerRootView style={{ flex: 1 }}>
+            <ThemeProvider>
+                <ErrorBoundary>
+                    <AuthProvider>
+                        <LibraryProvider>
+                            <SyncCoordinator />
 
-              <HistoryProvider>
-                <ProfilePlayerProvider>
-                  <RootNavigator />
-                </ProfilePlayerProvider>
-              </HistoryProvider>
-            </LibraryProvider>
-          </AuthProvider>
-        </ErrorBoundary>
-      </ThemeProvider>
-    </GestureHandlerRootView>
-  );
+                            <HistoryProvider>
+                                <ProfilePlayerProvider>
+                                    <RootNavigator />
+                                </ProfilePlayerProvider>
+                            </HistoryProvider>
+                        </LibraryProvider>
+                    </AuthProvider>
+                </ErrorBoundary>
+            </ThemeProvider>
+        </GestureHandlerRootView>
+    );
 }
