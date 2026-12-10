@@ -1,3 +1,4 @@
+
 // services/users.api.js
 
 import api, { ApiError } from './apiClient';
@@ -128,4 +129,74 @@ export async function updateUser(
         { displayName },
         { token }
     );
+}
+
+// ==========================================
+// 5. SUPPRIMER SON PROPRE COMPTE
+// ==========================================
+
+export async function deleteAccount(
+    password,
+    options = {}
+) {
+    const token = validateToken(options.token);
+
+    // Vérifier que le mot de passe est fourni.
+    if (
+        typeof password !== 'string' ||
+        password.length === 0
+    ) {
+        throw new ApiError(
+            'Le mot de passe est obligatoire.',
+            {
+                status: 400,
+                code: 'INVALID_PASSWORD',
+            }
+        );
+    }
+
+    // Envoyer la demande de suppression au backend.
+    const response = await api.delete('/users/me', {
+        token,
+        body: {
+            password,
+        },
+    });
+
+    // Vérifier la réponse du serveur.
+    if (
+        !response ||
+        response.success !== true ||
+        !Array.isArray(response.deletedProfileIds)
+    ) {
+        throw new ApiError(
+            'Réponse de suppression invalide.',
+            { code: 'INVALID_RESPONSE' }
+        );
+    }
+
+    // Normaliser les identifiants retournés.
+    const deletedUserId = validateUserId(
+        response.deletedUserId
+    );
+
+    const deletedProfileIds = [
+        ...new Set(
+            response.deletedProfileIds.map(
+                validateUserId
+            )
+        ),
+    ];
+
+    return {
+        success: true,
+
+        message:
+            response.message ??
+            'Votre compte a été supprimé définitivement.',
+
+        deletedUserId,
+
+        deletedProfileIds,
+    };
 }
