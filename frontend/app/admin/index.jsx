@@ -220,10 +220,12 @@ export default function AdminDashboard() {
 
                     <AdminCard
                         title="Catégories"
-                        description="À venir"
+                        description="Consulter les catégories musicales"
                         icon="grid-outline"
                         accentColor="#F59E0B"
-                        disabled
+                        onPress={() =>
+                            router.push('/admin/categories')
+                        }
                     />
                 </Animated.View>
 

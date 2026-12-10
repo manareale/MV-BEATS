@@ -7,11 +7,10 @@
     "test": "tests"
   },
   "scripts": {
-  "dev": "node src/server.js",
-  "test": "node --experimental-vm-modules node_modules/jest/bin/jest.js",
-  "import:jamendo": "node scripts/importJamendo.js"
-},
-
+    "dev": "npm test && node src/server.js",
+    "test": "node --experimental-vm-modules node_modules/jest/bin/jest.js",
+    "import:jamendo": "node scripts/importJamendo.js"
+  },
   "keywords": [],
   "author": "",
   "license": "ISC",
