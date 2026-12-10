@@ -1,3 +1,4 @@
+
 // contexts/AuthContext.jsx
 
 import {
@@ -7,27 +8,37 @@ import {
     useRef,
 } from 'react';
 
-// Services d'authentification
 import {
     loginApi,
     signUpApi,
     logoutApi,
 } from '../services/auth.api';
 
-// Services de gestion des profils
 import {
     fetchProfiles,
     createProfileApi,
     ensureDefaultProfile,
 } from '../services/profiles.api';
 
-// Gestion des erreurs API
 import {
     isUnauthorizedError,
 } from '../services/apiClient';
 
+import {
+    deleteAccount as deleteAccountApi,
+} from '../services/users.api';
+
+import {
+    supprimerDonneesCompte,
+} from '../db/localRepository';
+
+import {
+    suspendreSynchronisations,
+    reprendreSynchronisations,
+} from '../services/syncEngine';
+
 // ==========================================
-// 1. CRÉATION DU CONTEXTE
+// 1. CREATION DU CONTEXTE
 // ==========================================
 
 const AuthContext = createContext(null);
@@ -60,10 +71,6 @@ function normalizeProfileRole(profile, user) {
 
     return {
         ...profile,
-
-        // Le rôle appartient au compte utilisateur.
-        // Cette propriété conserve la compatibilité
-        // avec les écrans existants.
         role: String(
             user?.role ?? 'CLIENT'
         ).toLowerCase(),
@@ -77,6 +84,13 @@ function cancelledResult() {
     };
 }
 
+function deletionInProgressResult() {
+    return {
+        success: false,
+        message: 'La suppression du compte est en cours.',
+    };
+}
+
 // ==========================================
 // 3. PROVIDER D'AUTHENTIFICATION
 // ==========================================
@@ -84,7 +98,7 @@ function cancelledResult() {
 export function AuthProvider({ children }) {
 
     // ======================================
-    // ÉTATS PRINCIPAUX
+    // ETATS PRINCIPAUX
     // ======================================
 
     const [user, setUser] = useState(null);
@@ -96,7 +110,7 @@ export function AuthProvider({ children }) {
     const [profiles, setProfiles] = useState([]);
 
     // ======================================
-    // ÉTATS DE CHARGEMENT
+    // ETATS DE CHARGEMENT
     // ======================================
 
     const [isLoading, setIsLoading] =
@@ -108,8 +122,11 @@ export function AuthProvider({ children }) {
     const [isCreatingProfile, setIsCreatingProfile] =
         useState(false);
 
+    const [isDeletingAccount, setIsDeletingAccount] =
+        useState(false);
+
     // ======================================
-    // ÉTATS D'ERREUR
+    // ETATS D'ERREUR
     // ======================================
 
     const [authError, setAuthError] =
@@ -119,45 +136,43 @@ export function AuthProvider({ children }) {
         useState(null);
 
     // ======================================
-    // RÉFÉRENCES DE PROTECTION
+    // REFERENCES ET VERROUS
     // ======================================
 
-    // Session actuellement active.
     const sessionRef = useRef(null);
 
-    // Identifiant de génération de session.
-    // Change lors d'une déconnexion.
     const generationRef = useRef(0);
 
-    // Verrou pour la connexion et l'inscription.
     const authLockRef = useRef(null);
 
-    // Verrou pour les opérations sur les profils.
     const profileLockRef = useRef(null);
 
+    const deleteAccountLockRef = useRef(false);
+
+    const expiredDuringDeletionRef = useRef(false);
+
+    const isAuthenticated = Boolean(
+        user && token
+    );
+
     // ======================================
-    // 4. VÉRIFICATION DE LA SESSION
+    // 4. VERIFIER LA SESSION ACTUELLE
     // ======================================
 
-    const isAuthenticated =
-        user !== null &&
-        typeof token === 'string' &&
-        token.length > 0;
-
-    function isCurrentSession(session) {
+    const isCurrentSession = (session) => {
         return (
             session != null &&
             sessionRef.current === session
         );
-    }
+    };
 
     // ======================================
-    // 5. RÉINITIALISATION DE LA SESSION
+    // 5. EFFACER LA SESSION
     // ======================================
 
     const clearSession = () => {
 
-        // Invalider les anciennes requêtes.
+        // Invalider les anciennes opérations.
         generationRef.current += 1;
 
         sessionRef.current = null;
@@ -166,7 +181,7 @@ export function AuthProvider({ children }) {
 
         profileLockRef.current = null;
 
-        // Supprimer les informations locales.
+        // Effacer les informations utilisateur.
         setUser(null);
 
         setToken(null);
@@ -189,27 +204,35 @@ export function AuthProvider({ children }) {
     };
 
     // ======================================
-    // 6. SESSION EXPIRÉE
+    // 6. GERER UNE SESSION EXPIREE
     // ======================================
 
     const handleSessionExpired = (
-        expectedToken
+        expectedToken = null
     ) => {
 
-        const currentSession =
-            sessionRef.current;
+        const session = sessionRef.current;
 
-        if (!currentSession) {
-            return false;
+        if (!session) {
+            return;
         }
 
-        // Une ancienne requête ne doit pas
-        // déconnecter un nouvel utilisateur.
+        // Ne pas déconnecter une nouvelle session
+        // à cause d'une ancienne requête.
         if (
             expectedToken &&
-            currentSession.token !== expectedToken
+            session.token !== expectedToken
         ) {
-            return false;
+            return;
+        }
+
+        // Reporter la gestion des erreurs 401
+        // pendant la suppression du compte.
+        if (deleteAccountLockRef.current) {
+
+            expiredDuringDeletionRef.current = true;
+
+            return;
         }
 
         clearSession();
@@ -217,20 +240,18 @@ export function AuthProvider({ children }) {
         setAuthError(
             'Votre session a expiré. Veuillez vous reconnecter.'
         );
-
-        return true;
     };
 
     // ======================================
-    // 7. AUTHENTIFICATION COMMUNE
+    // 7. AUTHENTIFIER UN UTILISATEUR
     // ======================================
 
-    const authenticate = async (
-        authenticationRequest
-    ) => {
+    const authenticate = async (request) => {
 
-        // Empêcher plusieurs authentifications
-        // simultanées.
+        if (deleteAccountLockRef.current) {
+            return deletionInProgressResult();
+        }
+
         if (authLockRef.current) {
             return {
                 success: false,
@@ -242,15 +263,13 @@ export function AuthProvider({ children }) {
         if (sessionRef.current) {
             return {
                 success: false,
-                message:
-                    'Un utilisateur est déjà connecté.',
+                message: 'Vous êtes déjà connecté.',
             };
         }
 
         const operation = Symbol('authentication');
 
-        const generation =
-            generationRef.current;
+        const generation = ++generationRef.current;
 
         authLockRef.current = operation;
 
@@ -260,70 +279,84 @@ export function AuthProvider({ children }) {
 
         setProfilesError(null);
 
-        const isCurrentOperation = () =>
+        const isCurrentOperation = () => (
             generationRef.current === generation &&
-            authLockRef.current === operation;
+            authLockRef.current === operation
+        );
 
         try {
 
-            // Connexion ou inscription.
-            const authData =
-                await authenticationRequest();
+            // Authentification auprès du backend.
+            const result = await request();
 
             if (!isCurrentOperation()) {
                 return cancelledResult();
             }
 
-            const loggedUser = authData.user;
+            const authenticatedUser = result?.user;
 
-            const authToken = authData.token;
+            const authenticatedToken = result?.token;
 
-            // Récupérer les profils.
-            // Créer un profil principal uniquement
-            // si aucun profil n'existe.
+            if (
+                !authenticatedUser?.id ||
+                typeof authenticatedToken !== 'string' ||
+                !authenticatedToken
+            ) {
+                throw new Error(
+                    'Réponse d’authentification invalide.'
+                );
+            }
+
             setProfilesLoading(true);
 
-            const loadedProfiles =
+            // Récupérer les profils ou créer
+            // un profil par défaut si nécessaire.
+            const availableProfiles =
                 await ensureDefaultProfile({
-                    token: authToken,
+                    token: authenticatedToken,
                     displayName:
-                        loggedUser.displayName,
+                        authenticatedUser.displayName,
                 });
 
             if (!isCurrentOperation()) {
                 return cancelledResult();
             }
 
+            if (!Array.isArray(availableProfiles)) {
+                throw new Error(
+                    'Liste des profils invalide.'
+                );
+            }
+
             const normalizedProfiles =
-                loadedProfiles.map(
+                availableProfiles.map(
                     (item) =>
                         normalizeProfileRole(
                             item,
-                            loggedUser
+                            authenticatedUser
                         )
                 );
 
-            // Activer la session uniquement
-            // lorsque l'authentification et la
-            // récupération des profils ont réussi.
-            sessionRef.current = {
-                user: loggedUser,
-                token: authToken,
+            const session = {
+                user: authenticatedUser,
+                token: authenticatedToken,
             };
 
-            setUser(loggedUser);
+            sessionRef.current = session;
 
-            setToken(authToken);
+            setUser(authenticatedUser);
+
+            setToken(authenticatedToken);
 
             setProfiles(normalizedProfiles);
 
             // L'utilisateur doit sélectionner
-            // son profil manuellement.
+            // manuellement son profil.
             setProfile(null);
 
             return {
                 success: true,
-                user: loggedUser,
+                user: authenticatedUser,
                 profiles: normalizedProfiles,
             };
 
@@ -348,8 +381,6 @@ export function AuthProvider({ children }) {
 
         } finally {
 
-            // Une ancienne requête ne doit pas
-            // modifier les états d'une autre session.
             if (isCurrentOperation()) {
 
                 authLockRef.current = null;
@@ -400,6 +431,10 @@ export function AuthProvider({ children }) {
 
     const refreshProfiles = async () => {
 
+        if (deleteAccountLockRef.current) {
+            return deletionInProgressResult();
+        }
+
         const session = sessionRef.current;
 
         if (!session) {
@@ -427,7 +462,7 @@ export function AuthProvider({ children }) {
 
         try {
 
-            const loadedProfiles =
+            const availableProfiles =
                 await fetchProfiles({
                     token: session.token,
                 });
@@ -437,7 +472,7 @@ export function AuthProvider({ children }) {
             }
 
             const normalizedProfiles =
-                loadedProfiles.map(
+                availableProfiles.map(
                     (item) =>
                         normalizeProfileRole(
                             item,
@@ -447,8 +482,8 @@ export function AuthProvider({ children }) {
 
             setProfiles(normalizedProfiles);
 
-            // Vérifier que le profil actif existe
-            // toujours dans la liste du serveur.
+            // Vérifier que le profil actif
+            // existe toujours sur le serveur.
             setProfile((previousProfile) => {
 
                 if (!previousProfile) {
@@ -484,9 +519,7 @@ export function AuthProvider({ children }) {
 
             if (isUnauthorizedError(error)) {
 
-                handleSessionExpired(
-                    session.token
-                );
+                handleSessionExpired(session.token);
 
             } else {
 
@@ -505,6 +538,7 @@ export function AuthProvider({ children }) {
                 isCurrentSession(session) &&
                 profileLockRef.current === operation
             ) {
+
                 profileLockRef.current = null;
 
                 setProfilesLoading(false);
@@ -513,13 +547,17 @@ export function AuthProvider({ children }) {
     };
 
     // ======================================
-    // 11. CRÉER UN NOUVEAU PROFIL
+    // 11. CREER UN NOUVEAU PROFIL
     // ======================================
 
     const createNewProfile = async (
         name,
         avatarUri = null
     ) => {
+
+        if (deleteAccountLockRef.current) {
+            return deletionInProgressResult();
+        }
 
         const session = sessionRef.current;
 
@@ -577,6 +615,7 @@ export function AuthProvider({ children }) {
                     );
 
                 if (alreadyExists) {
+
                     return previousProfiles.map(
                         (item) =>
                             sameId(
@@ -612,9 +651,7 @@ export function AuthProvider({ children }) {
 
             if (isUnauthorizedError(error)) {
 
-                handleSessionExpired(
-                    session.token
-                );
+                handleSessionExpired(session.token);
 
             } else {
 
@@ -642,10 +679,14 @@ export function AuthProvider({ children }) {
     };
 
     // ======================================
-    // 12. SÉLECTIONNER UN PROFIL
+    // 12. SELECTIONNER UN PROFIL
     // ======================================
 
     const selectProfile = (selectedProfile) => {
+
+        if (deleteAccountLockRef.current) {
+            return deletionInProgressResult();
+        }
 
         const session = sessionRef.current;
 
@@ -661,9 +702,8 @@ export function AuthProvider({ children }) {
                 ? selectedProfile?.id
                 : selectedProfile;
 
-        // Utiliser le profil provenant de la liste
-        // des profils autorisés, et non directement
-        // l'objet transmis par l'écran.
+        // Vérifier que le profil appartient
+        // réellement au compte connecté.
         const authorizedProfile =
             profiles.find(
                 (item) =>
@@ -699,6 +739,10 @@ export function AuthProvider({ children }) {
 
     const switchProfile = () => {
 
+        if (deleteAccountLockRef.current) {
+            return deletionInProgressResult();
+        }
+
         if (!sessionRef.current) {
             return {
                 success: false,
@@ -707,7 +751,7 @@ export function AuthProvider({ children }) {
         }
 
         // Stack.Protected redirigera automatiquement
-        // vers l'écran de sélection des profils.
+        // vers la sélection des profils.
         setProfile(null);
 
         setProfilesError(null);
@@ -718,10 +762,277 @@ export function AuthProvider({ children }) {
     };
 
     // ======================================
-    // 14. DÉCONNEXION
+    // 14. SUPPRIMER SON PROPRE COMPTE
+    // ======================================
+
+    const deleteAccount = async (password) => {
+
+        const session = sessionRef.current;
+
+        // Vérifier la session.
+        if (!session) {
+            return {
+                success: false,
+                message: 'Vous devez être connecté.',
+            };
+        }
+
+        // Protéger le compte administrateur.
+        if (
+            String(session.user.role).toUpperCase()
+                !== 'CLIENT'
+        ) {
+            return {
+                success: false,
+                message:
+                    'Ce compte ne peut pas être supprimé.',
+            };
+        }
+
+        // Vérifier le mot de passe.
+        if (
+            typeof password !== 'string' ||
+            password.length === 0
+        ) {
+            return {
+                success: false,
+                message:
+                    'Le mot de passe est obligatoire.',
+            };
+        }
+
+        // Eviter les opérations simultanées.
+        if (
+            deleteAccountLockRef.current ||
+            profileLockRef.current ||
+            authLockRef.current
+        ) {
+            return {
+                success: false,
+                message:
+                    'Une opération est déjà en cours.',
+            };
+        }
+
+        // Verrouiller les opérations.
+        deleteAccountLockRef.current = true;
+
+        expiredDuringDeletionRef.current = false;
+
+        setIsDeletingAccount(true);
+
+        setAuthError(null);
+
+        // Récupérer les identifiants de tous
+        // les profils actuellement connus.
+        let profileIds = [
+            ...new Set(
+                [
+                    ...profiles.map(
+                        (item) => Number(item.id)
+                    ),
+
+                    Number(profile?.id),
+
+                ].filter(
+                    (id) =>
+                        Number.isSafeInteger(id) &&
+                        id > 0
+                )
+            ),
+        ];
+
+        let serverDeleted = false;
+
+        let requestStarted = false;
+
+        try {
+
+            // ==================================
+            // A. SUSPENDRE LA SYNCHRONISATION
+            // ==================================
+
+            await suspendreSynchronisations(
+                profileIds
+            );
+
+            if (!isCurrentSession(session)) {
+                return cancelledResult();
+            }
+
+            // ==================================
+            // B. SUPPRIMER LE COMPTE MYSQL
+            // ==================================
+
+            requestStarted = true;
+
+            const result = await deleteAccountApi(
+                password,
+                {
+                    token: session.token,
+                }
+            );
+
+            serverDeleted = true;
+
+            // Ajouter les profils retournés
+            // par le serveur.
+            profileIds = [
+                ...new Set([
+                    ...profileIds,
+                    ...result.deletedProfileIds,
+                ]),
+            ];
+
+            // Vérifier que la réponse concerne
+            // bien le compte authentifié.
+            if (
+                !sameId(
+                    result.deletedUserId,
+                    session.user.id
+                )
+            ) {
+                throw new Error(
+                    'Identifiant du compte supprimé incohérent.'
+                );
+            }
+
+            // Suspendre également les profils
+            // supplémentaires retournés par MySQL.
+            await suspendreSynchronisations(
+                profileIds
+            );
+
+            // ==================================
+            // C. NETTOYER SQLITE
+            // ==================================
+
+            await supprimerDonneesCompte(
+                profileIds
+            );
+
+            // ==================================
+            // D. DECONNECTER L'UTILISATEUR
+            // ==================================
+
+            if (isCurrentSession(session)) {
+                clearSession();
+            }
+
+            return {
+                success: true,
+                localCleanup: true,
+                message:
+                    'Votre compte a été supprimé définitivement.',
+            };
+
+        } catch (error) {
+
+            // ==================================
+            // E. ERREUR APRES SUPPRESSION MYSQL
+            // ==================================
+
+            if (serverDeleted) {
+
+                if (isCurrentSession(session)) {
+                    clearSession();
+                }
+
+                console.warn(
+                    '[Auth] Nettoyage local incomplet :',
+                    error.message
+                );
+
+                return {
+                    success: true,
+                    localCleanup: false,
+                    message:
+                        'Compte supprimé, mais le nettoyage local a échoué.',
+                };
+            }
+
+            // ==================================
+            // F. SESSION INVALIDE
+            // ==================================
+
+            if (
+                isUnauthorizedError(error) ||
+                expiredDuringDeletionRef.current
+            ) {
+
+                if (isCurrentSession(session)) {
+
+                    clearSession();
+
+                    setAuthError(
+                        'Votre session n’est plus valide.'
+                    );
+                }
+
+                return {
+                    success: false,
+                    uncertain: requestStarted,
+                    message:
+                        'Session invalide. Impossible de confirmer la suppression.',
+                    code: error?.code,
+                };
+            }
+
+            // ==================================
+            // G. ERREUR RESEAU OU SERVEUR
+            // ==================================
+
+            const status = Number(error?.status);
+
+            const uncertain =
+                requestStarted &&
+                (
+                    !status ||
+                    status >= 500
+                );
+
+            const message = uncertain
+                ? 'Impossible de confirmer le résultat de la suppression. Vérifiez votre connexion avant de réessayer.'
+                : getErrorMessage(
+                    error,
+                    'Impossible de supprimer le compte.'
+                );
+
+            return {
+                success: false,
+                uncertain,
+                message,
+                code: error?.code,
+            };
+
+        } finally {
+
+            // Réactiver la synchronisation
+            // si la suppression n'est pas confirmée.
+            if (!serverDeleted) {
+
+                reprendreSynchronisations(
+                    profileIds
+                );
+            }
+
+            expiredDuringDeletionRef.current = false;
+
+            deleteAccountLockRef.current = false;
+
+            setIsDeletingAccount(false);
+        }
+    };
+
+    // ======================================
+    // 15. DECONNEXION
     // ======================================
 
     const logout = async () => {
+
+        if (deleteAccountLockRef.current) {
+            return deletionInProgressResult();
+        }
 
         const previousToken =
             sessionRef.current?.token;
@@ -750,8 +1061,7 @@ export function AuthProvider({ children }) {
 
         } catch (error) {
 
-            // L'utilisateur reste déconnecté
-            // même si le serveur est inaccessible.
+            // La déconnexion locale reste valide.
             return {
                 success: true,
                 serverNotified: false,
@@ -762,19 +1072,21 @@ export function AuthProvider({ children }) {
     };
 
     // ======================================
-    // 15. EFFACER LES ERREURS
+    // 16. EFFACER LES ERREURS
     // ======================================
 
     const clearAuthError = () => {
+
         setAuthError(null);
     };
 
     const clearProfilesError = () => {
+
         setProfilesError(null);
     };
 
     // ======================================
-    // 16. VALEURS EXPOSÉES PAR LE CONTEXTE
+    // 17. VALEURS EXPOSEES PAR LE CONTEXTE
     // ======================================
 
     return (
@@ -796,6 +1108,7 @@ export function AuthProvider({ children }) {
                 isLoading,
                 profilesLoading,
                 isCreatingProfile,
+                isDeletingAccount,
 
                 // Erreurs
                 authError,
@@ -805,6 +1118,7 @@ export function AuthProvider({ children }) {
                 login,
                 signUp,
                 logout,
+                deleteAccount,
 
                 // Actions sur les profils
                 selectProfile,
@@ -826,7 +1140,7 @@ export function AuthProvider({ children }) {
 }
 
 // ==========================================
-// 17. HOOK PERSONNALISÉ
+// 18. HOOK PERSONNALISE
 // ==========================================
 
 export function useAuth() {

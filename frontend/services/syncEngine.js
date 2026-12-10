@@ -1,18 +1,27 @@
 
 import { initialiserDatabase } from '../db/database';
+
 import {
   listerOperationsEnAttente,
   compterOperationsEnAttente,
   modifierMetadonneesSync,
 } from '../db/localRepository';
+
 import {
   pushSyncOperations,
   pullSyncChanges,
   SYNC_TYPES,
 } from './sync.api';
+
 import { fetchSongs } from './songs.api';
 
+// ==========================================
+// 1. CONTROLE DES SYNCHRONISATIONS
+// ==========================================
+
 const synchronisations = new Set();
+const profilsSuspendus = new Set();
+const finsSynchronisations = new Map();
 
 function idServeur(value) {
   if (!/^[1-9]\d*$/.test(String(value ?? ''))) {
@@ -23,6 +32,47 @@ function idServeur(value) {
 
   return Number.isSafeInteger(id) ? id : null;
 }
+
+export function estSynchronisationSuspendue(profileId) {
+  return profilsSuspendus.has(idServeur(profileId));
+}
+
+export async function suspendreSynchronisations(profileIds) {
+  if (!Array.isArray(profileIds)) {
+    throw new Error('Liste des profils invalide.');
+  }
+
+  const profils = [
+    ...new Set(profileIds.map(idServeur)),
+  ];
+
+  if (profils.includes(null)) {
+    throw new Error('Identifiant de profil invalide.');
+  }
+
+  // Bloquer immédiatement les nouvelles synchronisations.
+  for (const profil of profils) {
+    profilsSuspendus.add(profil);
+  }
+
+  // Attendre les synchronisations déjà lancées.
+  await Promise.all(
+    profils.map((profil) =>
+      finsSynchronisations.get(profil)
+      ?? Promise.resolve()
+    )
+  );
+}
+
+export function reprendreSynchronisations(profileIds) {
+  for (const id of profileIds) {
+    profilsSuspendus.delete(idServeur(id));
+  }
+}
+
+// ==========================================
+// 2. FONCTIONS UTILITAIRES
+// ==========================================
 
 function supprime(value) {
   return value === true || value === 1 || value === '1';
@@ -53,6 +103,10 @@ async function obtenirPlaylist(profileId, localId) {
   );
 }
 
+// ==========================================
+// 3. CONVERTIR LES OPERATIONS LOCALES
+// ==========================================
+
 async function convertirOperation(profileId, operation) {
   const payload = lirePayload(operation);
   const id = operation.operation_id;
@@ -63,6 +117,7 @@ async function convertirOperation(profileId, operation) {
     return null;
   }
 
+  // FAVORIS
   if (entity === 'favorite') {
     const songId = idServeur(
       payload.song_id ?? operation.entity_local_id
@@ -88,6 +143,7 @@ async function convertirOperation(profileId, operation) {
     };
   }
 
+  // PLAYLISTS
   if (entity === 'playlist') {
     const localId = String(
       payload.local_id ?? operation.entity_local_id
@@ -99,7 +155,9 @@ async function convertirOperation(profileId, operation) {
     );
 
     if (!playlist) {
-      throw new Error(`Playlist locale introuvable : ${localId}`);
+      throw new Error(
+        `Playlist locale introuvable : ${localId}`
+      );
     }
 
     if (action === 'CREATE') {
@@ -151,6 +209,7 @@ async function convertirOperation(profileId, operation) {
     }
   }
 
+  // CHANSONS DES PLAYLISTS
   if (entity === 'playlist_song') {
     const localId = String(
       payload.playlist_local_id ??
@@ -202,6 +261,10 @@ async function convertirOperation(profileId, operation) {
   );
 }
 
+// ==========================================
+// 4. CONFIRMER UNE OPERATION SYNCHRONISEE
+// ==========================================
+
 async function confirmerOperation(
   profileId,
   operation,
@@ -220,6 +283,7 @@ async function confirmerOperation(
 
     if (!existante) return;
 
+    // Associer une nouvelle playlist à son ID MySQL.
     if (convertie.type === SYNC_TYPES.PLAYLIST_CREATE) {
       const serverId = idServeur(resultat.data?.id);
 
@@ -262,12 +326,14 @@ async function confirmerOperation(
       );
     }
 
+    // Retirer l'opération confirmée de la file locale.
     await tx.runAsync(
       `DELETE FROM sync_operations
        WHERE operation_id = ? AND profile_id = ?`,
       [operation.operation_id, String(profileId)]
     );
 
+    // Mettre à jour le statut des favoris.
     if (operation.entity_type === 'favorite') {
       const songId = String(
         lirePayload(operation).song_id ??
@@ -293,8 +359,10 @@ async function confirmerOperation(
       }
     }
 
+    // Mettre à jour le statut des playlists.
     if (operation.entity_type === 'playlist') {
       const localId = convertie.localId;
+
       const reste = await tx.getFirstAsync(
         `SELECT COUNT(*) AS total
          FROM sync_operations
@@ -314,8 +382,10 @@ async function confirmerOperation(
       }
     }
 
+    // Mettre à jour le statut des associations.
     if (operation.entity_type === 'playlist_song') {
       const payload = lirePayload(operation);
+
       const reste = await tx.getAllAsync(
         `SELECT payload
          FROM sync_operations
@@ -349,6 +419,10 @@ async function confirmerOperation(
   });
 }
 
+// ==========================================
+// 5. ENVOYER LES MODIFICATIONS AU SERVEUR
+// ==========================================
+
 async function envoyerModifications(profileId, token) {
   const operations = await listerOperationsEnAttente(
     profileId
@@ -360,6 +434,13 @@ async function envoyerModifications(profileId, token) {
   };
 
   for (const operation of operations) {
+
+    // Ne pas envoyer de nouvelles opérations
+    // pendant la suppression du compte.
+    if (estSynchronisationSuspendue(profileId)) {
+      break;
+    }
+
     const convertie = await convertirOperation(
       profileId,
       operation
@@ -368,6 +449,10 @@ async function envoyerModifications(profileId, token) {
     if (!convertie) {
       bilan.ignorees += 1;
       continue;
+    }
+
+    if (estSynchronisationSuspendue(profileId)) {
+      break;
     }
 
     let resultat;
@@ -390,7 +475,8 @@ async function envoyerModifications(profileId, token) {
         );
       }
 
-      // La confirmation serveur précède la suppression de la file locale.
+      // Terminer la confirmation de l'opération
+      // déjà envoyée avant de suspendre la sync.
       await confirmerOperation(
         profileId,
         operation,
@@ -399,6 +485,7 @@ async function envoyerModifications(profileId, token) {
       );
 
       bilan.envoyees += 1;
+
     } catch (error) {
       const db = await initialiserDatabase();
 
@@ -423,6 +510,10 @@ async function envoyerModifications(profileId, token) {
   return bilan;
 }
 
+// ==========================================
+// 6. NORMALISER UNE CHANSON
+// ==========================================
+
 function normaliserChanson(source) {
   const id = idServeur(source?.id ?? source?.songId);
 
@@ -439,6 +530,10 @@ function normaliserChanson(source) {
   };
 }
 
+// ==========================================
+// 7. APPLIQUER LES DONNEES DU SERVEUR
+// ==========================================
+
 async function appliquerReception(
   profileId,
   donnees,
@@ -453,7 +548,10 @@ async function appliquerReception(
     ...donnees.favorites,
   ]) {
     const chanson = normaliserChanson(source);
-    if (chanson) chansons.set(chanson.id, chanson);
+
+    if (chanson) {
+      chansons.set(chanson.id, chanson);
+    }
   }
 
   const bilan = {
@@ -463,6 +561,8 @@ async function appliquerReception(
   };
 
   await db.withExclusiveTransactionAsync(async (tx) => {
+
+    // Récupérer les modifications locales en attente.
     const operations = await tx.getAllAsync(
       `SELECT *
        FROM sync_operations
@@ -485,7 +585,10 @@ async function appliquerReception(
 
       if (operation.entity_type === 'favorite') {
         favorisEnAttente.add(
-          String(payload.song_id ?? operation.entity_local_id)
+          String(
+            payload.song_id ??
+            operation.entity_local_id
+          )
         );
       }
 
@@ -496,6 +599,7 @@ async function appliquerReception(
       }
     }
 
+    // Enregistrer une chanson nécessaire localement.
     const enregistrerChanson = async (songId) => {
       const chanson = chansons.get(String(songId));
 
@@ -530,11 +634,21 @@ async function appliquerReception(
       return true;
     };
 
+    // ==========================================
+    // SYNCHRONISER LES PLAYLISTS
+    // ==========================================
+
     const playlistsServeur = new Set();
 
     for (const playlist of donnees.playlists) {
       const serverId = idServeur(playlist.id);
-      if (!serverId || supprime(playlist.isDeleted)) continue;
+
+      if (
+        !serverId ||
+        supprime(playlist.isDeleted)
+      ) {
+        continue;
+      }
 
       playlistsServeur.add(serverId);
 
@@ -560,6 +674,7 @@ async function appliquerReception(
             ]
           );
         }
+
       } else {
         await tx.runAsync(
           `INSERT OR IGNORE INTO local_playlists
@@ -582,6 +697,7 @@ async function appliquerReception(
       bilan.playlists += 1;
     }
 
+    // Identifier les playlists supprimées du serveur.
     const locales = await tx.getAllAsync(
       `SELECT local_id, server_id
        FROM local_playlists
@@ -605,16 +721,28 @@ async function appliquerReception(
       }
     }
 
+    // ==========================================
+    // SYNCHRONISER LES FAVORIS
+    // ==========================================
+
     const favorisServeur = new Set();
 
     for (const favori of donnees.favorites) {
       const songId = idServeur(favori.songId);
-      if (!songId || supprime(favori.isDeleted)) continue;
+
+      if (
+        !songId ||
+        supprime(favori.isDeleted)
+      ) {
+        continue;
+      }
 
       const id = String(songId);
+
       favorisServeur.add(id);
 
       if (favorisEnAttente.has(id)) continue;
+
       if (!(await enregistrerChanson(id))) continue;
 
       await tx.runAsync(
@@ -627,12 +755,17 @@ async function appliquerReception(
            is_deleted = 0,
            sync_status = 'SYNCED',
            updated_at = excluded.updated_at`,
-        [profil, id, new Date().toISOString()]
+        [
+          profil,
+          id,
+          new Date().toISOString(),
+        ]
       );
 
       bilan.favoris += 1;
     }
 
+    // Identifier les favoris supprimés du serveur.
     const favorisLocaux = await tx.getAllAsync(
       `SELECT song_id FROM local_favorites
        WHERE profile_id = ? AND is_deleted = 0`,
@@ -656,11 +789,20 @@ async function appliquerReception(
       }
     }
 
+    // ==========================================
+    // SYNCHRONISER LES CHANSONS DES PLAYLISTS
+    // ==========================================
+
     const associationsServeur = new Set();
 
     for (const association of donnees.playlistSongs) {
-      const serverId = idServeur(association.playlistId);
-      const songId = idServeur(association.songId);
+      const serverId = idServeur(
+        association.playlistId
+      );
+
+      const songId = idServeur(
+        association.songId
+      );
 
       if (
         !serverId ||
@@ -680,6 +822,7 @@ async function appliquerReception(
       if (!playlist) continue;
 
       const cle = `${playlist.local_id}:${songId}`;
+
       associationsServeur.add(cle);
 
       if (
@@ -713,6 +856,7 @@ async function appliquerReception(
       bilan.associations += 1;
     }
 
+    // Identifier les associations supprimées du serveur.
     const localesAssociees = await tx.getAllAsync(
       `SELECT ps.playlist_local_id, ps.song_id
        FROM local_playlist_songs ps
@@ -752,12 +896,25 @@ async function appliquerReception(
   return bilan;
 }
 
+// ==========================================
+// 8. SYNCHRONISATION PRINCIPALE
+// ==========================================
+
+function resultatSuspension() {
+  return {
+    success: false,
+    suspended: true,
+    message: 'Synchronisation suspendue.',
+  };
+}
+
 export async function synchroniserBibliotheque({
   token,
   profileId,
 }) {
   const profil = idServeur(profileId);
 
+  // Vérifier la session.
   if (!profil || !token) {
     return {
       success: false,
@@ -765,6 +922,13 @@ export async function synchroniserBibliotheque({
     };
   }
 
+  // Refuser une synchronisation pendant
+  // la suppression du compte.
+  if (estSynchronisationSuspendue(profil)) {
+    return resultatSuspension();
+  }
+
+  // Éviter les synchronisations simultanées.
   if (synchronisations.has(profil)) {
     return {
       success: false,
@@ -774,15 +938,32 @@ export async function synchroniserBibliotheque({
 
   synchronisations.add(profil);
 
+  // Permettre à AuthContext d'attendre
+  // la fin de la synchronisation.
+  let terminer;
+
+  const fin = new Promise((resolve) => {
+    terminer = resolve;
+  });
+
+  finsSynchronisations.set(profil, fin);
+
   try {
+
+    // PUSH : envoyer les modifications locales.
     const push = await envoyerModifications(
       profil,
       token
     );
 
-    // Une récupération complète évite les incohérences du curseur incrémental.
+    if (estSynchronisationSuspendue(profil)) {
+      return resultatSuspension();
+    }
+
+    // PULL : récupérer les données du serveur.
     const [catalogue, donnees] = await Promise.all([
       fetchSongs({ token }),
+
       pullSyncChanges({
         token,
         profileId: profil,
@@ -790,12 +971,24 @@ export async function synchroniserBibliotheque({
       }),
     ]);
 
+    // Ne pas réintroduire les données d'un profil
+    // dont la suppression a été demandée.
+    if (estSynchronisationSuspendue(profil)) {
+      return resultatSuspension();
+    }
+
+    // Appliquer les données dans SQLite.
     await appliquerReception(
       profil,
       donnees,
       catalogue
     );
 
+    if (estSynchronisationSuspendue(profil)) {
+      return resultatSuspension();
+    }
+
+    // Mettre à jour les métadonnées.
     await modifierMetadonneesSync(profil, {
       lastSyncAt: donnees.serverTime,
       lastPushAt: new Date().toISOString(),
@@ -810,16 +1003,31 @@ export async function synchroniserBibliotheque({
         profil
       ),
     };
+
   } catch (error) {
+
+    if (estSynchronisationSuspendue(profil)) {
+      return resultatSuspension();
+    }
+
     await modifierMetadonneesSync(profil, {
       lastError: error.message,
     }).catch(() => undefined);
 
     return {
       success: false,
+      status: error.status,
       message: error.message,
     };
+
   } finally {
+
+    // Libérer le verrou de synchronisation.
     synchronisations.delete(profil);
+    finsSynchronisations.delete(profil);
+
+    // Signaler que toutes les écritures
+    // de cette synchronisation sont terminées.
+    terminer();
   }
 }
